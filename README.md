@@ -34,3 +34,8 @@ Without it the database can't start, sign-in fails and the login page shows.
 | `hrms-data.json` | Schema + seed data (add this file) |
 | `hx.js`, `hx.css`, `hx-*.js` | Recruitment, Onboarding, Assets and Admin Expenses modules |
 | `ui-pattern.js/.css`, `add-employee.js` | Shared UI layer and the Add Employee form |
+
+
+## Data
+
+`hrms-data.json` is the demo database from the artifact (6 companies, 318 employees, attendance, payroll, loans, leave, medical). It is all demo data — `example.com` emails and `DEMO-` ID numbers. The app loads it into an in-browser Postgres on first open and auto signs in, so no login is needed.
