@@ -39,3 +39,13 @@ Without it the database can't start, sign-in fails and the login page shows.
 ## Data
 
 `hrms-data.json` is the demo database from the artifact (6 companies, 318 employees, attendance, payroll, loans, leave, medical). It is all demo data — `example.com` emails and `DEMO-` ID numbers. The app loads it into an in-browser Postgres on first open and auto signs in, so no login is needed.
+
+## Rules for collaborators (and their Claude)
+
+Read this before pushing any change.
+
+1. **Never delete or replace `hrms-data.json`.** The artifact may not include it. Without it the app cannot start. When copying files from the artifact, copy only the app files and leave `hrms-data.json` as it is.
+2. **Do not push straight to `main`.** `main` is the live site (Vercel deploys it automatically). Push to a new branch (for example `update/<your-name>-<short-change>`) and open a pull request. Aryan reviews and merges it.
+3. **Copy files one by one.** Don't wipe the folder or use `git rm -r`. Add or overwrite only the files that changed in the artifact.
+4. **Test before the pull request.** Run `npx serve .`, open the localhost link, and check that the app signs in by itself and the Employees page shows data.
+5. **Describe the change** in the pull request: what changed, which page, and the artifact version it came from.
