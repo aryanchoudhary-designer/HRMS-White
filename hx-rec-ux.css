@@ -1,0 +1,70 @@
+/* Recruitment UX add-on (see hx-rec-ux.js) */
+
+/* steps inside forms */
+.ux-st[hidden],.ux-edst[hidden]{display:none!important}
+.ux-st,.ux-edst{display:contents}
+.hx-drawer-b>.ux-steps,.ux-help,.ux-sub,.ux-edu,.ux-st>.sl-rp-top,.ux-st>.sl-rp{grid-column:1/-1}
+.ux-help{margin:0!important}
+.ux-sub{margin:8px 0 0!important}
+.ux-edu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ux-edu>.hx-sub,.ux-edu>.hx-field:has(textarea),.ux-edu>.hx-flw:has(textarea){grid-column:1/-1}
+.ux-edu .hx-sub{margin:4px 0 0!important;padding:0 8px;font-size:14px;line-height:20px;font-weight:600;color:#3d3d3d}
+
+.ux-rp{counter-reset:rp}
+.ux-none{margin:0;padding:10px 12px;border:1.5px dashed #e8ecf6;border-radius:14px;font-size:12px;color:#6d6d6d}
+.hx-modal.ux-remm{width:min(640px,94vw)!important;max-height:88vh;overflow:auto}
+.hx-modal.ux-remm .sl-rp-top{margin-top:4px}
+.ux-th-r{display:inline-flex;align-items:center;gap:4px}
+
+/* a thin line under the header and over the footer while the form scrolls, and room so nothing sits under them */
+.hx .hx-drawer.ux-scr .hx-drawer-h{box-shadow:0 1px 0 #e8ecf6;position:relative;z-index:2}
+.hx .hx-drawer.ux-scrb .hx-drawer-f{box-shadow:0 -1px 0 #e8ecf6;position:relative;z-index:2}
+.hx .hx-drawer-b{scroll-padding:16px}
+.hx-overlay:not(.sl-page) .hx-drawer:not(.wide) .hx-drawer-b{padding-top:8px;padding-bottom:8px}
+
+/* the same weight for every typed value, also number fields with a unit */
+.hx .hx-flw .hx-input,.hx .hx-flw .hx-ta,.hx .hx-flw input,.hx .hx-flw textarea{font-weight:500}
+.hx .hx-suffix{font-weight:500;color:#3d3d3d}
+
+/* autofill keeps the normal look of a filled field, not the browser's blue */
+.hx input:-webkit-autofill,.hx input:-webkit-autofill:hover,.hx input:-webkit-autofill:focus,.hx textarea:-webkit-autofill{-webkit-box-shadow:0 0 0 1000px #fff inset!important;box-shadow:0 0 0 1000px #fff inset!important;-webkit-text-fill-color:#3d3d3d!important;caret-color:#3d3d3d;transition:background-color 9999s ease-out 0s}
+
+/* the attestation check stays on one line */
+.hx .cpx-ck .hx-check{display:flex!important;align-items:center;gap:8px;white-space:nowrap;line-height:20px}
+.hx .cpx-ck .hx-check input{flex-shrink:0;margin:0}
+
+/* the same space under every card heading on the detail pages */
+.rec-low>section>.rec-lh,.rec-low>.jv-card>.rec-lh,.rec-low .jv-card>.rec-lh{margin:0 0 12px!important;min-height:28px}
+.ux-lh-r{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.rec-lh h3{white-space:nowrap}
+
+/* education and last company on the candidate page */
+.ux-cedu{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.ux-cedu .hx-sub{margin:4px 0 0!important}
+
+/* menus above the dock and never cut off */
+.hx-menu{z-index:2147482000!important}
+.rec-none2 [data-ux-fb],.rec-none2 [data-act="intNewFor"]{margin-top:12px}
+
+/* Decision and offer kanban */
+.ux-okb{margin-top:4px}
+.ux-ocard .hx-kfoot{align-items:center}
+.ux-ost .hx-chip{font-size:11px}
+.ux-ost .hx-help{font-size:12px;margin:0}
+.ux-okb{display:flex!important;gap:12px}
+.ux-okb>.hx-kc{flex:1 1 0!important;min-width:230px!important;width:auto!important;max-width:none!important}
+.ux-ocard .hx-ktags{min-width:0}.ux-ocard .hx-kt{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Decision and offer board: no heading, the same look as Onboarding */
+.ux-obd{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1;min-height:0}
+.ux-obd>.hx-toolbar{justify-content:flex-end;margin:0}
+.ux-kf{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 8px 8px 10px;border-radius:14px;background:#f4f6fb}
+.ux-kf-o{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.ux-kf-o small{display:block;font-size:10px;line-height:12px;color:#6d6d6d}.ux-kf-o b{display:block;font-size:12px;line-height:16px;font-weight:500;color:#3d3d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ux-kf-p{display:flex;align-items:center;gap:6px;font-size:12px;color:#3d3d3d;white-space:nowrap}
+.ux-kf-m{border:0;background:none;width:24px;height:24px;border-radius:8px;color:#4f4f4f;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.ux-kf-m:hover{background:#e8ecf6}
+.ux-kf svg{position:static!important;flex-shrink:0;width:22px;height:22px;transform:none!important}
+.ux-kf-m svg{width:16px;height:16px}
+.ux-kf-o{overflow:hidden}.ux-kf-o>span:last-child{min-width:0}
+.ux-kf-p{flex-shrink:0}
+.ux-kf .hx-kav.sm{position:static!important;flex-shrink:0}

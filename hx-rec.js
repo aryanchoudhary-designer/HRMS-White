@@ -37,18 +37,25 @@
   /* ---------- vacancy form ---------- */
   var F = null;
   function remRow(r) { return '<div class="sl-rp-r" data-rem-row><div class="sl-rp-h"><span class="sl-rp-t">Reminder</span><button type="button" class="sl-bin" data-act="recRemDel" aria-label="Delete reminder">' + BIN + '</button></div><div class="sl-rp-g">' + field('Days before last date', inp('remDays', r.days, 'number', 'min="0"'), true) + field('Notify', sel('remTo', ['Owner + HR', 'Owner', 'HR'], r.to), true) + '</div></div>'; }
+  /* the company table has no country, so each company's country is kept with the add-on masters; Liberia unless set */
+  var GRADES = ['Executive', 'Manager', 'General Manager'];
+  function ctyOf(co) { var m = K.M.companyCountry || {}; return m[co] || K.M.defaultCountry || 'Liberia'; }
+  function ctys(all) { var l = (all || []).map(ctyOf); return l.filter(function (x, i) { return x && l.indexOf(x) === i; }).sort(); }
   function form(v, prefill, onSaved) {
     var x = v || Object.assign({ name: '', desc: '', openings: 1, company: '', site: '', dept: '', position: '', grade: '', owner: 'Sanya Patel (HR)', lastDate: '', targetJoin: '', reminders: [{ days: 7, to: 'Owner + HR' }, { days: 3, to: 'Owner + HR' }, { days: 1, to: 'Owner + HR' }], attachments: [] }, prefill || {});
     function one(n) { return x[n] ? [x[n]] : []; }
     var today = K.iso(K.today());
+    x.country = x.country || (x.company ? ctyOf(x.company) : '');
+    var gr = GRADES.concat(x.grade && GRADES.indexOf(x.grade) < 0 ? [x.grade] : []);
     var body = field('Vacancy name', inp('name', x.name), true) +
-      '<div class="hx-grid2">' + field('Hiring company', sel('company', one('company'), x.company, 'Select', 'data-chg="recCompany"'), true) + field('Site / Plant', sel('site', one('site'), x.site, 'Select', 'data-chg="recSite"'), true) + '</div>' +
+      '<div class="hx-grid2">' + field('Country', sel('country', x.country ? [x.country] : [], x.country, 'Select', 'data-chg="recCountry"'), true) + field('Hiring company', sel('company', one('company'), x.company, 'Select', 'data-chg="recCompany"'), true) + '</div>' +
+      field('Site / Plant', sel('site', one('site'), x.site, 'Select', 'data-chg="recSite"'), true) +
       '<div class="hx-grid2">' + field('Department', sel('dept', one('dept'), x.dept, 'Select', 'data-chg="recDept"'), true) + field('Position / Designation', sel('position', one('position'), x.position, 'Select'), true) + '</div>' +
       '<p class="hx-help" id="rec-org" role="status" hidden></p>' +
       field('Description', K.ta('desc', x.desc), true) +
-      '<div class="hx-grid2">' + field('No. of openings', inp('openings', x.openings, 'number', 'min="1"'), true) + field('Grade', sel('grade', K.M.grades, x.grade, 'None')) + '</div>' +
+      '<div class="hx-grid2">' + field('No. of openings', inp('openings', x.openings, 'number', 'min="1"'), true) + field('Grade', sel('grade', gr, x.grade, 'None')) + '</div>' +
       field('Vacancy owner', sel('owner', K.M.users, x.owner, 'Select'), true) +
-      '<div class="hx-grid2">' + field('Last date (closing date)', inp('lastDate', x.lastDate, 'date', v ? '' : 'min="' + today + '"'), true) + field('Target joining date', inp('targetJoin', x.targetJoin, 'date', 'min="' + today + '"')) + '</div>' +
+      field('Last date (closing date)', inp('lastDate', x.lastDate, 'date', v ? '' : 'min="' + today + '"'), true) +
       field('Attachments', K.fileInp('attach', (x.attachments || []).join(', '))) +
       '<div class="sl-rp-top"><p class="hx-sub">Reminders</p><button type="button" class="sl-add" data-act="recRemAdd" aria-label="Add reminder">' + ADD + '</button></div><div class="sl-rp" id="rec-rem">' + (x.reminders || []).map(remRow).join('') + '</div>';
     K.drawer(v ? 'Edit ' + esc(x.name) : 'New vacancy', '', body, '<button class="hx-btn" data-act="close">Cancel</button><button class="hx-btn pri" data-act="vacSave">' + (v ? 'Save changes' : 'Create vacancy') + '</button>');
@@ -60,15 +67,17 @@
   function fill(n, names, val) { var s = el(n); if (!s) return; if (val && names.indexOf(val) < 0) names = [val].concat(names); s.innerHTML = K.opts(names, val, s.options[0] && s.options[0].value === '' ? s.options[0].textContent : 'Select'); K.enhance(F.ov); }
   function names(l) { return (l || []).map(function (x) { return x.name; }); }
   function alive(f, n) { return F === f && f.seq === n && document.contains(f.ov); }
+  function byCty(l) { var c = el('country') && el('country').value; return c ? l.filter(function (n) { return ctyOf(n) === c; }) : []; }
+  function fillCty(all, val) { var cs = ctys(all), c = (el('country') && el('country').value) || (val ? ctyOf(val) : cs.length === 1 ? cs[0] : ''); fill('country', cs, c); }
   async function start(f) {
     var x = f.x;
-    if (!api()) { fill('company', K.M.companies, x.company); fill('site', K.M.sites[x.company] || [], x.site); fill('dept', K.M.departments, x.dept); return; }
+    if (!api()) { f.all = K.M.companies.slice(); fillCty(f.all, x.company); fill('company', byCty(f.all), x.company); fill('site', K.M.sites[x.company] || [], x.site); fill('dept', K.M.departments, x.dept); return; }
     msg('Loading companies…');
     try { f.comp = await companies(); } catch (e) { f.comp = ORG.companies; }
     if (F !== f || !document.contains(f.ov)) return;
     var cur = f.comp.find(function (c) { return c.id === api().companyId(); });
     var val = el('company').value || (!f.v && !x.company && cur ? cur.name : '');
-    fill('company', names(f.comp), val); msg(f.comp.length ? '' : 'Could not load companies. Close the form and try again.');
+    f.all = names(f.comp); fillCty(f.all, val); if (val && byCty(f.all).indexOf(val) < 0) val = ''; fill('company', byCty(f.all), val); msg(f.comp.length ? '' : 'Could not load companies. Close the form and try again.');
     if (val) await sites(val, x.site, x.dept, x.position);
   }
   async function sites(company, site, dept, pos) {
@@ -101,6 +110,11 @@
       msg(l && l.length ? '' : 'No position is added for ' + dept + ' in Settings.'); fill('position', names(l), pos || '');
     } catch (e) { if (alive(f, n)) msg('Could not load positions. ' + ((e && e.message) || '')); }
   }
+  C.recCountry = function () {
+    if (!F) return; var cur = el('company').value, l = byCty(F.all || []), keep = l.indexOf(cur) >= 0;
+    fill('company', l, keep ? cur : ''); if (keep) return;
+    F.seq++; fill('site', [], ''); fill('dept', [], ''); fill('position', [], ''); msg(l.length ? '' : 'No company is set up for this country.');
+  };
   C.recCompany = function (t) { if (api()) sites(t.value); else fill('site', K.M.sites[t.value] || [], ''); };
   C.recSite = function (t) { if (api()) depts(t.value); };
   C.recDept = function (t) { if (api()) positions(t.value); };
@@ -109,17 +123,16 @@
   A.vacSave = function () {
     var ov = K.OV, v = F.v, f = K.formData(ov.querySelector('.hx-drawer-b')), ok = true; K.clearErr(ov);
     function bad(l, m) { K.setErr(ov, l, m); ok = false; }
-    [['name', 'Vacancy name'], ['company', 'Hiring company'], ['site', 'Site / Plant'], ['dept', 'Department'], ['position', 'Position / Designation'], ['desc', 'Description'], ['owner', 'Vacancy owner'], ['lastDate', 'Last date (closing date)']].forEach(function (p) { if (!String(f[p[0]] || '').trim()) bad(p[1], 'Required'); });
+    [['name', 'Vacancy name'], ['country', 'Country'], ['company', 'Hiring company'], ['site', 'Site / Plant'], ['dept', 'Department'], ['position', 'Position / Designation'], ['desc', 'Description'], ['owner', 'Vacancy owner'], ['lastDate', 'Last date (closing date)']].forEach(function (p) { if (!String(f[p[0]] || '').trim()) bad(p[1], 'Required'); });
     var op = parseInt(f.openings, 10); if (!(op >= 1)) bad('No. of openings', 'Enter at least 1');
     if (v && op < K.filled(v)) bad('No. of openings', K.filled(v) + ' candidates are already selected');
     if (f.lastDate && K.daysUntil(f.lastDate) < 0 && (!v || f.lastDate !== v.lastDate)) bad('Last date (closing date)', 'The last date cannot be in the past');
-    if (f.targetJoin && f.lastDate && f.targetJoin <= f.lastDate) bad('Target joining date', 'Must be after the last date');
     if (!ok) { var e = Array.prototype.find.call(ov.querySelectorAll('.hx-err'), function (x) { return x.textContent; }); if (e) e.parentNode.scrollIntoView({ block: 'center' }); return; }
     var rem = Array.prototype.map.call(ov.querySelectorAll('[data-rem-row]'), function (r) { return { days: +r.querySelector('[name="remDays"]').value || 0, to: r.querySelector('[name="remTo"]').value }; });
     var saved = F.saved;
     function apply() {
       var t = v || { id: K.next('VAC'), status: 'Open', custom: [], created: K.iso(K.today()) };
-      Object.assign(t, { name: f.name.trim(), desc: f.desc, openings: op, company: f.company, site: f.site, dept: f.dept, position: f.position, grade: f.grade, owner: f.owner, lastDate: f.lastDate, targetJoin: f.targetJoin, reminders: rem, attachments: f.attach ? f.attach.split(', ') : [] });
+      Object.assign(t, { name: f.name.trim(), desc: f.desc, openings: op, company: f.company, site: f.site, dept: f.dept, position: f.position, grade: f.grade, owner: f.owner, lastDate: f.lastDate, country: f.country, reminders: rem, attachments: f.attach ? f.attach.split(', ') : [] });
       if (!v) K.DB.vacancies.unshift(t);
       if (t.status === 'Expired' && K.daysUntil(t.lastDate) >= 0) t.status = 'Open';
       K.refreshVacancy(t); K.audit((v ? 'Edited ' : 'Created ') + t.id); K.closeOverlay(); K.save(); K.render(); K.toast(v ? 'Vacancy saved' : 'Vacancy created');
@@ -149,7 +162,7 @@
     var TB = [['details', 'Details'], ['docs', 'Documents', docs.length], ['rem', 'Reminders', rem.length]];
     function head(h, r) { return '<div class="rec-th"><h3>' + h + '</h3>' + (r || '') + '</div>'; }
     var pen = v.status === 'Closed' ? '' : '<button type="button" class="cpx-pen" data-act="vacEditFrom" data-id="' + v.id + '" aria-label="Edit vacancy" title="Edit vacancy"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3"/></svg></button>';
-    var html = VT.t === 'details' ? head('Vacancy details', pen) + '<div class="hx-kv">' + t('Openings filled', K.filled(v) + ' of ' + v.openings + (left ? ' (' + left + ' left)' : '')) + t('Vacancy owner', v.owner) + t('Company', v.company) + t('Site / Plant', v.site) + t('Department', v.dept) + t('Position', v.position) + t('Grade', v.grade || 'Not set') + t('Created date', fmt(v.created)) + t('Last date', fmt(v.lastDate)) + t('Target joining', v.targetJoin ? fmt(v.targetJoin) : 'Not set') + '</div>' +
+    var html = VT.t === 'details' ? head('Vacancy details', pen) + '<div class="hx-kv">' + t('Openings filled', K.filled(v) + ' of ' + v.openings + (left ? ' (' + left + ' left)' : '')) + t('Vacancy owner', v.owner) + t('Company', v.company) + t('Site / Plant', v.site) + t('Department', v.dept) + t('Position', v.position) + t('Grade', v.grade || 'Not set') + t('Created date', fmt(v.created)) + t('Last date', fmt(v.lastDate)) + t('Country', v.country || (v.company ? ctyOf(v.company) : '')) + '</div>' +
         '<div class="rec-box"><span>Description</span><p>' + esc(v.desc || 'No description added.') + '</p>' + ((v.attachments || []).length ? '<div class="hx-row">' + v.attachments.map(function (a) { return '<span class="hx-chip c-blue">' + esc(a) + '</span>'; }).join('') + '</div>' : '') + '</div>'
       : VT.t === 'docs' ? head('Documents', v.status === 'Closed' ? '' : btn('vacDoc', '+ Upload file')) + (docs.length ? '<div class="rec-docs">' + docs.map(function (x) { return '<div><i>' + CLIP + '</i><span><b title="' + esc(x.f) + '">' + esc(x.f) + '</b>' + esc(x.k + ' · ' + x.w) + '</span>' + (x.c ? '<button type="button" class="hx-btn sm" data-act="vacGo" data-k="cand" data-id="' + x.c + '">Open</button>' : v.status === 'Closed' ? '' : '<button type="button" class="sl-bin" data-act="vacDocDel" data-id="' + v.id + '" data-i="' + x.i + '" aria-label="Delete ' + esc(x.f) + '">' + BIN + '</button>') + '</div>'; }).join('') + '</div>' : none('No documents yet', 'Upload the job description, or add candidates with a CV.'))
       : head('Reminders', v.status === 'Closed' ? '' : '<button type="button" class="sl-add" data-act="remindMe" data-id="' + v.id + '" aria-label="Add reminder">' + ADD + '</button>') + (rem.length ? '<div class="rec-rem">' + rem.map(function (r) { var d = K.daysUntil(r.d); return '<div class="' + (d < 0 ? 'past' : '') + '"><i><b>' + fmt(r.d).slice(0, 2) + '</b>' + fmt(r.d).slice(3, 6) + '</i><span><b>' + esc(r.t) + '</b>' + esc(r.s) + '</span><em>' + (d < 0 ? 'Passed' : d === 0 ? 'Today' : 'In ' + d + (d === 1 ? ' day' : ' days')) + '</em>' + (r.i == null ? '' : '<button type="button" class="sl-bin" data-act="remindDel" data-id="' + v.id + '" data-i="' + r.i + '" aria-label="Delete reminder">' + BIN + '</button>') + '</div>'; }).join('') + '</div>' : none('No reminders yet', 'Use + to add one.'));
@@ -267,12 +280,12 @@
   }
   /* interview feedback: score on top, one bar per point, then remarks and details */
   var CRIT = ['Technical knowledge', 'Relevant experience', 'Communication', 'Problem solving', 'Leadership / team management', 'Attitude / confidence'];
-  function fbHtml(i) {
+  function fbHtml(i, lite) {
     var c = K.cand(i.cand) || {}, v = K.vac(c.vacancy) || {}, n = K.cname(c);
     return i.feedback.map(function (f) {
       var avg = f.r.reduce(function (s, x) { return s + x; }, 0) / f.r.length, tone = f.rec === 'Recommend' ? 'c-green' : f.rec === 'Hold' ? 'c-amber' : 'c-red';
       var info = [['Expected salary', f.expSal ? 'USD ' + Number(f.expSal).toLocaleString('en-US') : ''], ['Notice period', f.notice ? f.notice + ' days' : ''], ['Attachment', f.file || '']].filter(function (x) { return x[1]; });
-      return '<div class="fb"><div class="fb-top"><div class="fb-sc"><b>' + avg.toFixed(1) + '</b><span>out of 5</span></div><div class="fb-who"><b>' + K.esc(n) + '</b><span>' + K.esc([v.position, i.round + ' round'].filter(Boolean).join(' · ')) + '</span><span class="hx-chip ' + tone + '">' + K.esc(f.rec) + '</span></div></div>' +
+      return '<div class="fb"><div class="fb-top"><div class="fb-sc"><b>' + avg.toFixed(1) + '</b><span>out of 5</span></div><div class="fb-who"><b>' + (lite ? 'Overall rating' : K.esc(n)) + '</b><span>' + (lite ? 'Average of ' + f.r.length + ' points' : K.esc([v.position, i.round + ' round'].filter(Boolean).join(' · '))) + '</span><span class="hx-chip ' + tone + '">' + K.esc(f.rec) + '</span></div></div>' +
         '<div class="fb-rows">' + CRIT.map(function (k, x) { var s = f.r[x] || 0; return '<div><span>' + K.esc(k) + '</span><i role="img" aria-label="' + s + ' out of 5">' + [1, 2, 3, 4, 5].map(function (z) { return '<u' + (z <= s ? ' class="on"' : '') + '></u>'; }).join('') + '</i><b>' + s + '</b></div>'; }).join('') + '</div>' +
         '<div class="fb-rem"><span>Remarks</span><p>' + K.esc(f.remarks) + '</p></div>' + (info.length ? '<div class="fb-info">' + info.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + K.esc(x[1]) + '</b></div>'; }).join('') + '</div>' : '') +
         '<p class="fb-sign">Signed by ' + K.esc(f.sign) + ' on ' + K.fmt(f.date) + '</p></div>';
@@ -280,15 +293,32 @@
   }
   /* give feedback: interview, ratings, then salary and decision */
   var FF = null, FS = ['Interview', 'Ratings', 'Decision'], WORD = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
-  function fbForm(i) {
+  function fbOf(c) { return mineOf(c).filter(function (i) { return (i.feedback || []).length; }); }
+  function fbForm(i, edit) { overPage(function () { fbForm0(i, edit); }); }
+  function fbForm0(i, edit) {
     var c = K.cand(i.cand) || {}, v = K.vac(c.vacancy) || {}, tm = String(i.at).slice(11, 16), G = '<div class="hx-grid2">';
     var kv = [['Candidate', K.cname(c)], ['Candidate ID', c.id], ['Position', v.position], ['Department', v.dept], ['Round', i.round], ['Date and time', fmt(i.at) + (tm ? ', ' + tm : '')], ['Interviewer', i.panel.join(', ')], ['Experience', (c.exp || 0) + ' years']];
     var st = ['<div class="hx-kv">' + kv.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1] || '-') + '</b></div>'; }).join('') + '</div>',
       '<div class="ff-avg"><b>-</b><span>Average rating<small>Rate every point from 1 to 5</small></span></div><div class="ff-r">' + CRIT.map(function (k, n) { return '<div data-r="' + n + '"><p><b>' + esc(k) + '</b><small>Not rated</small></p><span role="radiogroup" aria-label="' + esc(k) + '">' + [1, 2, 3, 4, 5].map(function (s) { return '<button type="button" role="radio" aria-checked="false" data-act="ffRate" data-v="' + s + '" title="' + WORD[s] + '">' + s + '</button>'; }).join('') + '</span></div>'; }).join('') + '</div>',
-      G + field('Expected salary (USD)', inp('expSal', c.expSal, 'number')) + field('Notice period (days)', inp('notice', c.notice, 'number')) + '</div>' + field('Recommendation', sel('rec', ['Recommend', 'Hold', 'Not recommend'], '', 'Select'), true) + field('Remarks', K.ta('remarks', ''), true) + field('Attachment', K.fileInp('att', '')) + field('Type your full name', inp('sign', ''), true) + '<div class="cpx-ck"><label class="hx-check"><input type="checkbox" name="att_ok"> I confirm this feedback is my own assessment</label><span class="hx-err" data-err="Attestation"></span></div>'];
+      G + field('Expected salary (USD)', inp('expSal', c.expSal, 'number')) + field('Notice period (days)', inp('notice', c.notice, 'number')) + '</div>' + field('Recommendation', sel('rec', ['Recommend', 'Hold', 'Not recommend'], '', 'Select'), true) + field('Remarks', K.ta('remarks', ''), true) + field('Attachment', K.fileInp('att', '')) + '<p class="hx-sub">Feedback given by</p>' + G + field('Department', sel('fdept', ffDepts(), '', 'All departments', 'data-chg="ffDept"')) + field('Position', sel('fpos', ffPos(''), '', 'All positions', 'data-chg="ffPos"')) + '</div><div id="ff-emp"></div>' + '<div class="cpx-ck"><label class="hx-check"><input type="checkbox" name="att_ok"> I confirm this feedback is my own assessment</label><span class="hx-err" data-err="Attestation"></span></div>'];
     K.drawer('Interview feedback', '', '<ol class="sl-steps">' + FS.map(function (n) { return '<li><i></i><span>' + n + '</span></li>'; }).join('') + '</ol>' + st.map(function (h, n) { return '<div class="rec-st" data-st="' + n + '">' + h + '</div>'; }).join(''), '<button class="hx-btn" data-act="ffBack">Cancel</button><button class="hx-btn pri" data-act="ffNext">Next</button>');
-    FF = { ov: K.OV, i: i, n: 0, r: [0, 0, 0, 0, 0, 0] }; ffStep(0);
+    FF = { ov: K.OV, i: i, n: 0, r: [0, 0, 0, 0, 0, 0], edit: !!(edit && i.feedback[0]), emps: [] }; if (FF.edit) { var e0 = i.feedback[0]; FF.emps = e0.signBy ? e0.signBy.map(function (x) { return x.id; }) : String(e0.sign || '').split(/,\s*/).map(function (n) { var m = ffAll().find(function (e) { return e.name === n.trim(); }); return m && m.id; }).filter(Boolean); } ffEmp(); ffStep(0);
+    if (FF.edit) { var e = i.feedback[0], o = FF.ov; K.OV.querySelector('.hx-dtitle').textContent = 'Edit feedback'; e.r.forEach(function (v, n) { var b = o.querySelector('[data-r="' + n + '"] [data-v="' + v + '"]'); if (b) A.ffRate(b); }); [['rec', e.rec], ['remarks', e.remarks], ['expSal', e.expSal], ['notice', e.notice], ['att', e.file]].forEach(function (x) { var el = o.querySelector('[name="' + x[0] + '"]'); if (el && x[1] != null) el.value = x[1]; }); o.querySelector('[name="att_ok"]').checked = true; K.enhance(o); }
   }
+  /* who gave the feedback: employees from the employee master, narrowed by department and position, several allowed */
+  function ffAll() { var ids = {}; return (K.DB.employees || []).filter(function (e) { if (!e || ids[e.id] || e.status === 'Exited') return false; ids[e.id] = 1; return true; }); }
+  function uq(l) { return l.filter(function (x, i) { return x && l.indexOf(x) === i; }).sort(); }
+  function ffDepts() { return uq(ffAll().map(function (e) { return e.dept; })); }
+  function ffPos(d) { return uq(ffAll().filter(function (e) { return !d || e.dept === d; }).map(function (e) { return e.designation; })); }
+  function ffChosen() { var a = ffAll(); return FF.emps.map(function (id) { return a.find(function (e) { return e.id === id; }) || { id: id, name: id }; }); }
+  function ffEmp() { var b = FF.ov.querySelector('#ff-emp'); if (!b) return; b.innerHTML = window.SLPeople.field('Select employees*', ffChosen().map(function (e) { return { id: e.id, name: e.name }; }), 'ffEmpAdd', 'ffEmpDrop') + '<span class="hx-err" data-err="Select employees"></span>'; }
+  A.ffEmpDrop = function (b) { FF.emps = FF.emps.filter(function (x) { return x !== b.dataset.id; }); ffEmp(); };
+  A.ffEmpAdd = function () {
+    var o = FF.ov, d = o.querySelector('[name="fdept"]').value, p = o.querySelector('[name="fpos"]').value;
+    window.SLPeople.open({ title: 'Select employees', ph: 'Search name or ID', unit: 'Employees', single: false, picked: FF.emps.slice(), people: ffAll().filter(function (e) { return (!d || e.dept === d) && (!p || e.designation === p); }).map(function (e) { return { id: e.id, name: e.name, sub: e.id + ' · ' + [e.dept, e.company].filter(Boolean).join(', '), tag: e.designation || 'No position' }; }), done: function (l) { var keep = FF.emps.filter(function (id) { var e = ffAll().find(function (x) { return x.id === id; }); return e && !((!d || e.dept === d) && (!p || e.designation === p)); }); FF.emps = keep.concat(l.filter(function (x) { return keep.indexOf(x) < 0; })); K.clearErr(o); ffEmp(); } });
+  };
+  C.ffDept = function (t) { var s = FF.ov.querySelector('[name="fpos"]'), cur = s.value, l = ffPos(t.value); s.innerHTML = K.opts(l, l.indexOf(cur) >= 0 ? cur : '', 'All positions'); K.enhance(FF.ov); };
+  C.ffPos = function () {};
   function ffStep(n) {
     FF.n = n; var o = FF.ov; o.querySelectorAll('.rec-st').forEach(function (d) { d.hidden = +d.dataset.st !== n; }); o.querySelectorAll('.sl-steps li').forEach(function (l, x) { l.className = x < n ? 'done' : x === n ? 'on' : ''; if (x === n) l.setAttribute('aria-current', 'step'); else l.removeAttribute('aria-current'); });
     o.querySelector('[data-act="ffBack"]').textContent = n ? 'Back' : 'Cancel'; o.querySelector('[data-act="ffNext"]').textContent = n < 2 ? 'Next' : 'Submit'; o.querySelector('.hx-drawer-b').scrollTop = 0;
@@ -302,10 +332,11 @@
   A.ffNext = function () {
     var o = FF.ov, f = K.formData(o.querySelector('.hx-drawer-b')), ok = true; K.clearErr(o); function bad(l, m) { K.setErr(o, l, m); ok = false; }
     if (FF.n === 1) FF.r.forEach(function (v, n) { if (v) return; var w = o.querySelector('[data-r="' + n + '"]'); w.classList.add('bad'); w.querySelector('small').textContent = 'Give a rating'; ok = false; });
-    if (FF.n === 2) { if (!f.rec) bad('Recommendation', 'Required'); if (!f.remarks.trim()) bad('Remarks', 'Required'); if (!f.sign.trim()) bad('Type your full name', 'Required'); if (!f.att_ok) bad('Attestation', 'Please confirm'); }
+    if (FF.n === 2) { if (!f.rec) bad('Recommendation', 'Required'); if (!f.remarks.trim()) bad('Remarks', 'Required'); if (!FF.emps.length) bad('Select employees', 'Choose at least one employee'); if (!f.att_ok) bad('Attestation', 'Please confirm'); }
     if (!ok) return; if (FF.n < 2) return ffStep(FF.n + 1);
-    var i = FF.i, c = K.cand(i.cand), day = K.iso(K.today()); i.feedback.push({ by: i.panel[0], r: FF.r.slice(), remarks: f.remarks.trim(), rec: f.rec, expSal: f.expSal, notice: f.notice, sign: f.sign.trim(), date: day, file: f.att }); i.status = 'Completed';
-    if (c) c.history.push({ date: day, text: i.round + ' feedback: ' + f.rec }); K.audit('Feedback on ' + i.id); K.closeOverlay(); K.save(); K.render(); interview(i); K.toast('Feedback submitted');
+    var i = FF.i, c = K.cand(i.cand), day = K.iso(K.today()), nf = { by: i.panel[0], r: FF.r.slice(), remarks: f.remarks.trim(), rec: f.rec, expSal: f.expSal, notice: f.notice, signBy: ffChosen().map(function (e) { return { id: e.id, name: e.name, dept: e.dept, designation: e.designation }; }), sign: ffChosen().map(function (e) { return e.name; }).join(', '), date: FF.edit ? i.feedback[0].date : day, file: f.att };
+    if (FF.edit) { nf.edited = day; i.feedback[0] = nf; } else { i.feedback.push(nf); i.status = 'Completed'; }
+    if (c) c.history.push({ date: day, text: i.round + (FF.edit ? ' feedback edited: ' : ' feedback: ') + f.rec }); K.audit((FF.edit ? 'Edited feedback on ' : 'Feedback on ') + i.id); var ed = FF.edit; K.closeOverlay(); K.save(); K.render(); if (BK) BK.stay = 1; else interview(i); K.toast(ed ? 'Feedback updated' : 'Feedback submitted');
   };
   function feedback(i) {
     K.drawer('Interview feedback', '', fbHtml(i), '<button class="hx-btn" data-act="close">Close</button>');
@@ -320,7 +351,7 @@
   function cards3(c, v, i, open) {
     var D = K.DB, mine = mineOf(c), can = ['New', 'Shortlisted', 'On hold'].indexOf(c.status) >= 0; i = i || { id: '' };
     /* all rounds of this candidate */
-    var rounds = '<section><div class="rec-lh"><h3>Interview rounds</h3>' + (can && !mine.some(function (x) { return /cheduled/.test(x.status); }) ? '<button type="button" data-act="intNewFor" data-id="' + c.id + '">+ Next round</button>' : '') + '</div><div class="rec-next">' + mine.map(function (x) { var f = (x.feedback || [])[0], me = x.id === i.id; return '<button type="button" data-act="vacGo" data-k="int" data-id="' + x.id + '"' + (me ? ' class="me" aria-current="true"' : '') + '><i><b>' + fmt(x.at).slice(0, 2) + '</b>' + fmt(x.at).slice(3, 6) + '</i><span><b>' + esc(x.round) + '</b>' + esc(x.status + (x.panel[0] ? ' · ' + x.panel[0] : '')) + '</span><em>' + (f ? '★ ' + (f.r.reduce(function (a, b) { return a + b; }, 0) / f.r.length).toFixed(1) : /cheduled/.test(x.status) ? ago(K.daysUntil(x.at)) : '') + '</em></button>'; }).join('') + '</div></section>';
+    var rounds = '<section><div class="rec-lh"><h3>Interview rounds</h3>' + (can && !mine.some(function (x) { return /cheduled/.test(x.status); }) ? '<button type="button" data-act="intNewFor" data-id="' + c.id + '">+ Next round</button>' : '') + '</div><div class="rec-next">' + mine.map(function (x) { var f = (x.feedback || [])[0], me = x.id === i.id; return '<div class="ir-row">' + '<button type="button" data-act="irInfo" data-id="' + x.id + '"' + (me ? ' class="me" aria-current="true"' : '') + ' title="View interview details">'+'<i><b>' + fmt(x.at).slice(0, 2) + '</b>' + fmt(x.at).slice(3, 6) + '</i><span><b>' + esc(x.round) + '</b>' + esc(x.status + (x.panel[0] ? ' · ' + x.panel[0] : '')) + '</span><em>' + (f ? '★ ' + (f.r.reduce(function (a, b) { return a + b; }, 0) / f.r.length).toFixed(1) : /cheduled/.test(x.status) ? ago(K.daysUntil(x.at)) : '') + '</em></button><button type="button" class="ir-dots" data-act="irMenu" data-id="' + x.id + '" aria-label="Actions for the ' + esc(x.round) + ' round" title="Actions">' + DOTS3 + '</button></div>'; }).join('') + '</div></section>';
     /* average of each point over all rounds with feedback */
     var all = mine.reduce(function (o, x) { return o.concat((x.feedback || []).map(function (f) { return { r: f.r, n: x.round }; })); }, []);
     var score = '<section><div class="rec-lh"><h3>Rating so far</h3>' + (all.length ? '<em>★ ' + rate(c).toFixed(1) + ' / 5</em>' : '') + '</div>' + (all.length ? '<div class="rec-pg rt">' + CRIT.map(function (k, n) { var a = all.reduce(function (o, f) { return o + (f.r[n] || 0); }, 0) / all.length; return '<button type="button" data-tp="' + esc(k) + '" data-ts="' + a.toFixed(1) + ' out of 5" data-tn="' + esc(all.map(function (f) { return f.n + ': ' + (f.r[n] || 0); }).join('|')) + '"><span>' + esc(k.split(' / ')[0]) + '</span><i class="seg">' + [0, 1, 2, 3, 4].map(function (z) { return '<s><u style="width:' + Math.max(0, Math.min(1, a - z)) * 100 + '%"></u></s>'; }).join('') + '</i><b>' + a.toFixed(1) + '</b></button>'; }).join('') + '</div>' : '<div class="rec-none2"><p>Ratings show here after the first feedback.</p>' + (open ? btn('intFb', 'Give feedback', i.id) : '') + '</div>') + '</section>';
@@ -344,7 +375,7 @@
   var PHN = ['Applied', 'Interviews', 'Approval', 'Offer', 'Selected', 'Onboarding'], APL = { 'HR review': 'HR approval', 'Technical panel': 'Technical approval', 'Final management': 'Management approval' }, SEL = '';
   function apl(x) { return APL[x] || x; }
   function short(n) { return String(n || '').replace(/\s*\(.*$/, ''); }
-  function nextRound(c) { var l = K.M.rounds || [], done = mineOf(c).filter(function (i) { return i.status !== 'Cancelled'; }).map(function (i) { return l.indexOf(i.round); }), m = Math.max.apply(null, done.concat(-1)); return l[m + 1] || ''; }
+  function nextRound(c) { var l = newRounds(), done = mineOf(c).filter(function (i) { return i.status !== 'Cancelled'; }).map(function (i) { return l.indexOf(i.round); }), m = Math.max.apply(null, done.concat(-1)); return l[m + 1] || ''; }
   function jr(c) {
     var o = offOf(c.id), mine = mineOf(c).filter(function (i) { return i.status !== 'Cancelled'; }), op = mine.find(function (i) { return /cheduled/.test(i.status); }), dn = mine.filter(function (i) { return i.status === 'Completed'; }), last = dn[dn.length - 1], cs = K.DB.cases.find(function (x) { return x.cand === c.id; });
     var anyA = !!(o && o.chain.some(function (x) { return x.done; })), allA = !!(o && o.chain.every(function (x) { return x.done; })), na = o ? nextOf(o) : { step: 'HR review', by: 'Sanya Patel (HR)' }, acc = !!(o && o.status === 'Accepted'), seld = c.status === 'Selected', join = !!(cs && cs.stage === 'Joined' && !cs.exception), stop = ['Rejected', 'Backed off'].indexOf(c.status) >= 0;
@@ -369,23 +400,49 @@
   function cls(j, n) { return j.stop && n === j.p ? 'stop' : j.done[n] ? 'done' : n === j.p ? 'now' : n < j.p ? 'skip' : ''; }
   /* small version for the lists */
   function stepOf(c) { var j = jr(c); return j.stop ? 'Stopped' : j.p === 2 ? apl(j.na.step) : j.p === 3 ? (j.o.status ? 'Candidate reply' : 'Issue offer') : j.p === 4 ? 'Mark as selected' : j.p === 5 ? 'Onboarding' : j.p > 5 ? 'Done' : 'Interviews'; }
-  function jrMini(c) { var j = jr(c), n = Math.min(j.p, 5); return '<span class="jm" title="' + esc(PHN[n] + ': ' + j.now) + '"><span>' + PHN.map(function (x, k) { return '<i class="' + cls(j, k) + '"></i>'; }).join('') + '</span><b>' + (j.stop ? 'Stopped at ' + PHN[n].toLowerCase() : j.p > 5 ? 'Joined' : PHN[n] + (j.p === 5 && j.cs ? ' · ' + (j.cs.exception || j.cs.stage) : j.p === 1 && j.mine.length ? ' · ' + j.mine[j.mine.length - 1].round : j.p === 2 ? ' · ' + apl(j.na.step).replace(' approval', '') : '')) + '</b></span>'; }
-  function jrBar(c, page) {
-    var j = jr(c), at = Math.min(j.p, 5), o = j.o, chain = o ? o.chain : mk0(), subs = ['', '', '', '', '', ''];
-    function it(k, t, x, a) { return '<' + (a ? 'button type="button"' + a : 'span') + ' class="ji ' + k + '"><i>' + (k === 'done' ? TICK : '') + '</i><b>' + esc(t) + '</b>' + (x ? '<small>' + esc(x) + '</small>' : '') + '</' + (a ? 'button' : 'span') + '>'; }
-    subs[0] = it(j.p > 0 ? 'done' : 'now', 'CV review', c.cv || 'No CV yet');
-    subs[1] = j.mine.map(function (i, n) { var f = i.feedback[0]; return it(i.status === 'Completed' ? 'done' : 'now', (n + 1) + '. ' + i.round, f ? '★ ' + (f.r.reduce(function (a, b) { return a + b; }, 0) / f.r.length).toFixed(1) : fmt(i.at).slice(0, 6), ' data-act="vacGo" data-k="int" data-id="' + i.id + '"'); }).join('') + (at === 1 && !j.stop && j.nr ? it('', (j.mine.length + 1) + '. ' + j.nr, 'not scheduled') : '') || it('', 'No interview was taken', '');
-    subs[2] = chain.map(function (x, n) { return it(x.done ? 'done' : at === 2 && x.step === j.na.step ? 'now' : '', (n + 1) + '. ' + apl(x.step), short(x.by)); }).join('');
-    subs[3] = it(o && o.status ? 'done' : at === 3 ? 'now' : '', '1. Issued', o && o.issued ? fmt(o.issued).slice(0, 6) : '') + it(o && o.status === 'Accepted' ? 'done' : o && o.status ? 'now' : '', '2. ' + (o && o.status === 'Declined' ? 'Declined' : 'Accepted'), o && o.salary ? K.money(o.salary) : '');
-    subs[4] = it(j.done[4] ? 'done' : at === 4 ? 'now' : '', 'Employee ID', c.empId || 'after shortlisting') + it(j.cs ? 'done' : '', 'Onboarding case', j.cs ? j.cs.id : 'opens on selection');
-    subs[5] = K.STAGES.map(function (x) { var a = j.cs ? K.STAGES.indexOf(j.cs.stage) : -1, n = K.STAGES.indexOf(x); return it(n < a || x === 'Joined' && a === n ? 'done' : n === a ? 'now' : '', x, ''); }).join('');
-    var sh = at === 4 || at === 5 ? j.cs ? 5 : 4 : at, ac = j.acts.filter(function (a) { return !(page === 'cand' && a[0] === 'intNewFor') && !(page === 'offer' && ['offerApprove', 'offerEdit', 'offerToSelect'].indexOf(a[0]) >= 0) && !(page === 'int' && a[0] === 'intFb'); }).slice(-1);
-    return '<section><div class="rec-lh"><h3>Hiring progress</h3>' + (ac.length ? btn(ac[0][0], esc(ac[0][1]), ac[0][2] || c.id).replace('hx-btn', 'hx-btn sm jr-go') : '') + '</div><div class="sl-jr mini"><div class="jr-t"><ol>' + PHN.map(function (x, n) { return '<li class="' + cls(j, n) + (n === sh ? ' see' : '') + '"><button type="button" data-act="jrSee" data-v="' + n + '"' + (n === at ? ' aria-current="step"' : '') + ' title="' + x + '" aria-label="' + x + '"><i>' + (j.done[n] ? TICK : n + 1) + '</i><span>' + (x === 'Interviews' ? 'Interview' : x === 'Onboarding' ? 'Onboard' : x) + '</span></button></li>'; }).join('') + '</ol></div><div class="jr-b"><div class="jr-n' + (j.stop ? ' stop' : '') + '"><small>' + (j.stop ? 'Stopped' : j.p > 5 ? 'Finished' : 'Now') + '</small><b>' + esc(j.now) + '</b><span>' + esc(j.nx) + '</span></div><div class="jr-s">' + subs.map(function (h, n) { return '<div' + (n === sh ? '' : ' hidden') + '>' + h + '</div>'; }).join('') + '</div>' + '</div></div></section>';
+  function fbOk(c) { return mineOf(c).some(function (i) { return i.status === 'Completed' && i.feedback && i.feedback.length; }); }
+  function ring(k, f, main, sub, t, tip) {
+    var R = 11, L = 2 * Math.PI * R;
+    return '<span class="jm ' + (t || '') + '" title="' + esc(tip || '') + '"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="' + R + '" fill="none" stroke="var(--sl-line)" stroke-width="3"/>' + (f ? '<circle cx="15" cy="15" r="' + R + '" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + (L * f).toFixed(1) + ' ' + L.toFixed(1) + '" transform="rotate(-90 15 15)"/>' : '') + '<text x="15" y="18.500" text-anchor="middle">' + k + '</text></svg><span class="jm-t"><b>' + esc(main) + '</b><small>' + esc(sub) + '</small></span></span>';
   }
+  function jrMini(c) {
+    var j = jr(c), n = Math.min(j.p, 5), joined = j.p > 5;
+    var main = joined ? 'Joined' : j.stop ? 'Stopped' : PHN[n], sub = joined ? 'Hiring complete' : j.stop ? 'At ' + PHN[n].toLowerCase() : j.p === 5 && j.cs ? (j.cs.exception || j.cs.stage) : j.p === 1 && j.mine.length ? j.mine[j.mine.length - 1].round + ' round' : j.p === 2 ? apl(j.na.step) : j.p === 3 ? (j.o && j.o.status ? 'Offer ' + String(j.o.status).toLowerCase() : 'Offer to issue') : j.p === 4 ? 'Offer accepted' : j.p === 0 ? (c.cv ? 'CV received' : 'New candidate') : 'In progress';
+    return ring(joined ? 6 : n + 1, joined ? 1 : n / 6, main, sub, joined ? 'ok' : j.stop ? 'bad' : '', 'Step ' + (joined ? 6 : n + 1) + ' of 6: ' + j.now);
+  }
+  /* approval chain in a row: which approval is next and how many are done */
+  function apMini(c) {
+    var o = offOf(c.id); if (!o) return '-'; var ch = o.chain, d = ch.filter(function (x) { return x.done; }).length, n = nextOf(o);
+    if (!n) return ring(ch.length, 1, 'All approved', d + ' of ' + ch.length + ' done', 'ok', 'All approvals given');
+    return ring(d + 1, d / ch.length, apl(n.step), short(n.by) + ' · ' + d + ' of ' + ch.length + ' done', '', ch.map(function (x) { return apl(x.step) + (x.done ? ': done' : x === n ? ': waiting' : ': pending'); }).join(' · '));
+  }
+
+  /* hiring progress: the six steps top to bottom, each with one plain line; the current step says what to do and has the button */
+  function jrBar(c, page) {
+    var j = jr(c), at = Math.min(j.p, 5), o = j.o, chain = o ? o.chain : mk0(), dn = j.mine.filter(function (i) { return i.status === 'Completed'; });
+    var avg = rate(c), ac = j.acts.filter(function (a) { return !(page === 'offer' && ['offerApprove', 'offerEdit', 'offerToSelect'].indexOf(a[0]) >= 0) && !(page === 'int' && a[0] === 'intFb'); });
+    var line = [
+      c.cv ? 'CV ' + String(c.cvStatus || 'received').toLowerCase() : 'Added to the vacancy',
+      dn.length ? dn.length + (dn.length === 1 ? ' round done' : ' rounds done') + (avg ? ' · ★ ' + avg.toFixed(1) : '') : 'No interview yet',
+      chain.every(function (x) { return x.done; }) ? 'HR, technical and management approved' : chain.filter(function (x) { return x.done; }).length + ' of 3 approvals · HR → Technical → Management',
+      o && o.status ? 'Offer ' + o.status.toLowerCase() + (o.salary ? ' · ' + K.money(o.salary) : '') : 'Comes after all 3 approvals',
+      c.status === 'Selected' ? 'Employee ID ' + (c.empId || '-') : 'Comes after the offer is accepted',
+      j.cs ? (j.cs.exception ? 'Stopped: ' + j.cs.exception : j.cs.stage) + ' · ' + j.cs.id : 'Starts when selected'
+    ];
+    var rows = PHN.map(function (x, n) {
+      var k = cls(j, n), cur = n === at && j.p <= 5;
+      return '<li class="' + k + (cur ? ' cur' : '') + '"' + (cur ? ' aria-current="step"' : '') + '><i>' + (k === 'done' ? TICK : n + 1) + '</i><div><b>' + x + (cur && !j.stop ? ' <em>Now</em>' : '') + '</b><span>' + esc(cur ? j.now : k === 'skip' ? (n === 1 ? 'No interview on record' : 'No record for this step') : line[n]) + '</span>' +
+        (cur && (j.nx || ac.length) ? '<div class="jv-do">' + (j.nx ? '<p>' + esc(j.nx) + '</p>' : '') + (ac.length ? '<div>' + ac.slice(-2).map(function (a, m, l) { return btn(a[0], esc(a[1]), a[2] || c.id, m === l.length - 1 ? 'pri' : '').replace('hx-btn', 'hx-btn sm'); }).join('') + '</div>' : '') + '</div>' : '') + '</div></li>';
+    }).join('');
+    [60, 300].forEach(function (t) { setTimeout(function () { document.querySelectorAll('ol.jv').forEach(function (o) { var l = o.querySelector('li.cur'); if (l) o.scrollTop = Math.max(0, l.offsetTop - o.offsetTop - 34); }); }, t); });
+    return '<section class="jv-card"><div class="rec-lh"><h3>Hiring progress</h3><em>' + (j.stop ? 'Stopped' : j.p > 5 ? 'Joined' : 'Step ' + (at + 1) + ' of 6') + '</em></div><div class="jv-bar"><u style="width:' + Math.round(Math.min(j.p, 6) / 6 * 100) + '%"></u></div><ol class="jv">' + rows + '</ol></section>';
+  }
+
   A.jrSee = function (b) { var r = b.closest('.sl-jr'), n = +b.dataset.v; r.querySelectorAll('li').forEach(function (l, i) { l.classList.toggle('see', i === n); }); r.querySelectorAll('.jr-s>div').forEach(function (d, i) { d.hidden = i !== n; }); };
   function redraw(c) { var r = K.OV && K.OV.dataset.rec; K.save(); K.render(); if (r === 'OFFER') offerView(c); else if (/^INT/.test(r || '')) interview(K.DB.interviews.find(function (x) { return x.id === r; })); else if (r) candPage(c.id); }
   A.jrShort = function (b) { A.candStatus({ dataset: { id: b.dataset.id, v: 'Shortlisted' } }); };
-  A.jrAppr = function (b) { var c = K.cand(b.dataset.id); K.confirmBox('Send ' + K.cname(c) + ' for approval?', 'Interviews will be marked as finished. HR, technical and management then approve one by one.', 'Send', function () { if (c.status === 'New') oldSt({ dataset: { id: c.id, v: 'Shortlisted' } }); c.intDone = true; mk(c); c.history.push({ date: K.iso(K.today()), text: 'Interviews finished, sent for approval' }); K.audit('Sent for approval ' + c.id); K.save(); K.closeOverlay(); K.render(); A.rtab({ dataset: { v: 'offers' } }); offerView(c); K.toast('Sent for approval'); }); };
+  function sendAppr(c, open) { if (c.status === 'New') oldSt({ dataset: { id: c.id, v: 'Shortlisted' } }); c.intDone = true; var o = mk(c); o.apHist = o.apHist || []; o.apHist.push({ at: new Date().toISOString(), by: who(), text: 'Sent for approval' }); c.history.push({ date: K.iso(K.today()), text: 'Interviews finished, sent for approval' }); K.audit('Sent for approval ' + c.id); K.save(); K.closeOverlay(); K.render(); if (open) { A.rtab({ dataset: { v: 'offers' } }); offerView(c); } K.toast('Sent for approval'); }
+  A.jrAppr = function (b) { apCheck(K.cand(b.dataset.id), 'send', true); };
 
   /* ---------- candidate details in the vacancy layout ---------- */
   var CT = { id: '', t: 'details' };
@@ -395,27 +452,79 @@
   function hd(h, r) { return '<div class="rec-th"><h3>' + h + '</h3>' + (r || '') + '</div>'; }
   function kvs(l) { return '<div class="hx-kv">' + l.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1] || '-') + '</b></div>'; }).join('') + '</div>'; }
   function candPage(id) {
-    var c = K.cand(id); if (!c) return; if (CT.id !== id) CT = { id: id, t: 'details' }; var v = K.vac(c.vacancy), mine = mineOf(c), L = cards3(c, v, null, false);
+    var c = K.cand(id); if (!c) return; if (CT.id !== id) CT = { id: id, t: 'details' }; if (CT.t === 'pay' || CT.t === 'notes') CT.t = 'offer'; if (CT.t === 'ints') CT.t = 'details'; var v = K.vac(c.vacancy), mine = mineOf(c), L = cards3(c, v, null, false);
     var pen = '<button type="button" class="cpx-pen" data-act="candPen" data-id="' + id + '" aria-label="Edit candidate" title="Edit candidate"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3"/></svg></button>';
     var docs = (c.cv ? [[c.cv, 'CV · ' + c.cvStatus]] : []).concat(mine.reduce(function (o, x) { return o.concat((x.feedback || []).filter(function (f) { return f.file; }).map(function (f) { return [f.file, 'Feedback · ' + x.round]; })); }, []), offOf(id) && offOf(id).approvalFile ? [[offOf(id).approvalFile, 'Signed approval']] : []);
-    var usd = function (n) { return n ? K.money(n) : ''; };
+    var usd = function (n) { return n ? K.money(n) : ''; }, OF = offOf(id), CH = OF ? OF.chain : mk0(), NX = OF && nextOf(OF), stopd = ['Rejected', 'Backed off', 'Selected'].indexOf(c.status) >= 0;
     var html = CT.t === 'details' ? hd('Candidate details', pen) + kvs([['Company', coOf(c)], ['Vacancy', v ? v.name : 'Unlinked'], ['Date of birth', c.dob ? fmt(c.dob) : ''], ['Phone', c.phone], ['Email', c.email], ['Source', c.source], ['Total experience', (c.exp || 0) + ' years'], ['Relevant experience', (c.relExp || 0) + ' years'], ['Notice period', c.notice ? c.notice + ' days' : ''], ['Employee ID', c.empId]]) + (c.education || c.remarks ? '<div class="rec-box">' + (c.education ? '<span>Education</span><p>' + esc(c.education) + '</p>' : '') + (c.remarks ? '<span>Remarks</span><p>' + esc(c.remarks) + '</p>' : '') + '</div>' : '')
       : CT.t === 'ints' ? hd('Interviews') + intRows(mine) : CT.t === 'pay' ? hd('Salary', pen) + kvs([['Current salary', usd(c.curSal)], ['Expected salary', usd(c.expSal)], ['Offered salary', usd(c.offSal)], ['Offer status', (offOf(id) || {}).status || 'Not issued']])
-      : CT.t === 'oth' ? L[2] : hd('Documents') + (docs.length ? '<div class="rec-docs">' + docs.map(function (x) { return '<div><i>' + CLIP + '</i><span><b title="' + esc(x[0]) + '">' + esc(x[0]) + '</b>' + esc(x[1]) + '</span></div>'; }).join('') + '</div>' : '<div class="rec-emp"><b>No documents yet</b><span>The CV and feedback files show here.</span></div>');
-    K.drawer(esc(K.cname(c)), c.id, '<div class="hx-row">' + K.st(c.status) + (c.reason ? chip(c.reason, 'c-gray') : '') + '</div><div class="rec-tabs">' + tabsOf('candTab', id, CT.t, [['details', 'Details'], ['ints', 'Interviews', mine.length], ['pay', 'Salary'], ['docs', 'Documents', docs.length], ['oth', 'Others for this vacancy', L[3]]]) + html + '</div><div class="rec-low">' + L[0] + L[1] + jrBar(c, 'cand') + '</div>' + actList(actOf(c, mine)),
-      ['Rejected', 'Backed off', 'Selected'].indexOf(c.status) >= 0 ? '' : btn('intNewFor', 'Schedule interview', id, 'pri')); K.OV.dataset.rec = id;
+      : CT.t === 'fb' ? hd('Feedback') + (fbOf(c).length ? fbOf(c).map(function (i, n) { var f = i.feedback[0] || {}; return '<div class="rec-fbg"><div class="fbg-h"><i>' + (n + 1) + '</i><div><b>' + esc(i.round) + ' round</b><span>' + esc(fmt(i.at) + ' · by ' + (f.by || i.panel.map(short).join(', '))) + '</span></div>' + (f.rec ? chip(f.rec, f.rec === 'Recommend' ? 'c-green' : f.rec === 'Hold' ? 'c-amber' : 'c-red') : '') + '<button type="button" class="hx-btn sm" data-act="intFbEdit" data-id="' + i.id + '">Edit</button></div><div class="rec-fb">' + fbHtml(i, 1) + '</div></div>'; }).join('') : '<div class="rec-emp"><b>No feedback yet</b><span>Feedback from every interview round shows here.</span></div>') : CT.t === 'offer' ? hd('Salary and offer', pen) + (OF ? '' : '<p class="hx-help">The offer is filled in once all approvals are given.</p>') + kvs([['Current salary', usd(c.curSal)], ['Expected salary', usd(c.expSal)], ['Approved salary', OF && OF.salary ? K.money(OF.salary) : ''], ['Offer status', (OF || {}).status || 'Not issued'], ['Offer issued date', OF && OF.issued ? fmt(OF.issued) : ''], ['Signed approval file', (OF || {}).approvalFile]]) + '<div class="rec-box"><span>Negotiation notes</span><p>' + (OF && OF.notes ? esc(OF.notes) : 'No notes yet.') + '</p></div>'
+      : CT.t === 'appr' ? hd('Approvals', '<em class="rec-cnt">' + CH.filter(function (x) { return x.done; }).length + ' of ' + CH.length + ' done</em>' + (OF ? '<button type="button" class="hx-btn sm" data-act="apCheck" data-id="' + id + '">Checklist</button>' : '')) + (OF ? '' : '<p class="hx-help">Approvals start after the candidate is sent for approval.</p>') + '<div class="rec-next ap3">' + CH.map(function (x, k) { return '<div class="as-p ' + (x.done ? 'done' : OF && x === NX ? 'now' : '') + '"><i>' + (x.done ? TICK : k + 1) + '</i><span><b>' + esc(apl(x.step)) + '</b>' + esc(short(x.by) + (x.comment ? ' · ' + x.comment : '')) + '</span><em>' + (x.done ? (x.at ? fmt(x.at).slice(0, 6) : 'Approved') : OF && x === NX ? 'Waiting' : OF ? 'Later' : 'Not started') + '</em></div>'; }).join('') + '</div>'
+      : CT.t === 'notes' ? hd('Negotiation notes') + (OF && OF.notes ? '<div class="rec-box"><p>' + esc(OF.notes) + '</p></div>' : '<div class="rec-emp"><b>No notes yet</b><span>' + (OF ? 'Add them with Edit offer.' : 'Notes are added with the offer.') + '</span></div>')
+      : hd('Documents') + (docs.length ? '<div class="rec-docs">' + docs.map(function (x) { return '<div><i>' + CLIP + '</i><span><b title="' + esc(x[0]) + '">' + esc(x[0]) + '</b>' + esc(x[1]) + '</span></div>'; }).join('') + '</div>' : '<div class="rec-emp"><b>No documents yet</b><span>The CV and feedback files show here.</span></div>');
+    K.drawer(esc(K.cname(c)), c.id, '<div class="hx-row">' + K.st(c.status) + (c.reason ? chip(c.reason, 'c-gray') : '') + '</div><div class="rec-tabs">' + tabsOf('candTab', id, CT.t, [['details', 'Details'], ['fb', 'Feedback', fbOf(c).length], ['docs', 'Documents', docs.length], ['offer', 'Offer'], ['appr', 'Approvals', OF ? CH.filter(function (x) { return x.done; }).length + '/' + CH.length : '']]) + html + '</div><div class="rec-low">' + L[0] + L[1] + jrBar(c, 'cand') + '</div>' + actList(actOf(c, mine)),
+      (OF ? btn('offerEdit', 'Edit offer', id) : '') + (NX ? btn('offerApprove', 'Approve', id, 'pri') : OF && canSel(c, OF) ? btn('offerToSelect', 'Mark as selected', id, 'pri') : stopd ? '' : btn('intNewFor', 'Schedule interview', id, 'pri'))); K.OV.dataset.rec = id;
   }
 
   /* ---------- schedule interview: company, then the vacancy and the candidate of that company ---------- */
   var SI = null;
+  function openInt(id) { return K.DB.interviews.find(function (x) { return x.cand === id && /cheduled/.test(x.status); }); }
   function intForm(i, candId) {
+    var op = !i && candId && openInt(candId); if (op) return busy(K.cand(candId), op);
+    overPage(function () { intForm0(i, candId); });
+  }
+  /* a candidate has one interview at a time: the open one is finished, rescheduled or cancelled first */
+  function busy(c, op) {
+    K.modal('Interview already scheduled', '<p class="cpx-sub">' + esc(K.cname(c)) + ' has the ' + esc(op.round) + ' interview on ' + esc(time(op)) + ' with ' + esc(op.panel.map(short).join(', ')) + '.</p><p class="hx-help">Give feedback once it is over, or reschedule or cancel it. The next round can be scheduled after that.</p>', '<button class="hx-btn" data-act="mclose">Close</button><button class="hx-btn danger" data-act="intCancelB" data-id="' + op.id + '">Cancel interview</button><button class="hx-btn pri" data-act="intResB" data-id="' + op.id + '">Reschedule</button>');
+  }
+  function intBy(id) { return K.DB.interviews.find(function (x) { return x.id === id; }); }
+  A.intResB = function (b) { K.closeModal(); intForm(intBy(b.dataset.id)); };
+  A.intCancelB = function (b) { var x = intBy(b.dataset.id), c = K.cand(x.cand); K.closeModal(); K.confirmBox('Cancel the ' + x.round + ' interview?', K.cname(c) + "'s interview on " + time(x) + ' will be cancelled. A new round can then be scheduled.', 'Cancel interview', function () { x.status = 'Cancelled'; c.history.push({ date: K.iso(K.today()), text: x.round + ' interview cancelled' }); K.audit('Cancelled ' + x.id); redraw(c); K.toast('Interview cancelled'); }, true); };
+  A.intFbEdit = function (b) { fbForm(intBy(b.dataset.id || (K.OV && K.OV.dataset.rec)), true); };
+  /* forms opened from a details page open over it: the page stays behind and comes back after Cancel; after saving a new interview its own page opens */
+  var BK = null;
+  function overPage(open) {
+    var keep = K.OV && K.OV.classList.contains('sl-page') ? K.OV : null; open(); var form = K.OV; if (!keep || !form || form === keep) return;
+    document.body.insertBefore(keep, form); var me = BK = { el: keep, rec: keep.dataset.rec, cid: (keep.querySelector('.hx-drawer-f [data-id]') || {}).dataset ? keep.querySelector('.hx-drawer-f [data-id]').dataset.id : '' };
+    var mo = new MutationObserver(function () {
+      if (document.contains(form)) return; mo.disconnect(); if (BK === me) BK = null; keep.remove(); if (me.stay && K.OV && document.contains(K.OV)) return;
+      if (me.go) return interview(intBy(me.go)); var r = me.rec || '';
+      if (r === 'OFFER') { var oc = K.cand(me.cid) || K.DB.candidates.find(function (c) { return c.id === me.cid; }); if (oc) offerView(oc); } else if (/^INT/.test(r)) interview(intBy(r)); else if (/^CAN/.test(r)) candPage(r);
+    });
+    mo.observe(document.body, { childList: true });
+  }
+  var oldIS = A.intSave;
+  A.intSave = function (b) {
+    var ov = K.OV, id = (ov.querySelector('[name="cand"]') || {}).value, ed = K.UI.intEditing, op = !ed && id && openInt(id); if (op) { K.setErr(ov, 'Candidate', 'This candidate already has the ' + op.round + ' interview scheduled'); K.toast('Finish or cancel the scheduled interview first', true); return; }
+    var rd = (ov.querySelector('[name="round"]') || {}).value, dd = ov.querySelector('[name="atd"]'), tt = ov.querySelector('[name="att"]'), ok = true;
+    if (dd && tt) { if (!dd.value) { K.setErr(ov, 'Date', 'Choose the date'); ok = false; } if (!tt.value) { K.setErr(ov, 'Time', 'Choose the time'); ok = false; } ov.querySelector('[name="at"]').value = dd.value && tt.value ? dd.value + 'T' + tt.value : ''; }
+    if (!rd) { K.setErr(ov, 'Round', 'Choose the round'); ok = false; } if (!ok) return;
+    var n = K.DB.interviews.length; oldIS(b); if (!ed && K.DB.interviews.length > n && BK) BK.go = K.DB.interviews[K.DB.interviews.length - 1].id;
+  };
+  function intForm0(i, candId) {
     var x = i || { cand: candId || '', round: '', panel: [], at: '', mode: 'In person', loc: '' }, c = K.cand(x.cand), fix = !!(i || c), G = '<div class="hx-grid2">';
     K.drawer(i ? 'Reschedule interview' : 'Schedule interview', '', (fix ? '' : G + field('Company', sel('sico', [], '', 'Select', 'data-chg="siCo"'), true) + field('Vacancy', sel('siva', [], '', 'All vacancies', 'data-chg="siVa"')) + '</div>') + '<input type="hidden" name="cand" value="' + esc(x.cand) + '"><div class="hx-field sl-ppl" id="si-who"></div><div id="si-card"></div>' +
-      G + field('Round', sel('round', K.M.rounds, x.round || (c && nextRound(c)) || K.M.rounds[0]), true) + field('Date and time', inp('at', x.at, 'datetime-local'), true) + '</div>' + field('Interviewer / Panel', '<div class="hx-list">' + K.M.users.map(function (u) { return '<label class="hx-check"><input type="checkbox" data-panel value="' + esc(u) + '"' + (x.panel.indexOf(u) >= 0 ? ' checked' : '') + '> ' + esc(u) + '</label>'; }).join('') + '</div>', true) + G + field('Mode', sel('mode', ['In person', 'Video', 'Phone'], x.mode)) + field('Location / link', inp('loc', x.loc)) + '</div>',
+      G + field('Round', sel('round', rdOpts(c, i), x.round || '', 'Select round', 'data-chg="siRd"' + (c ? '' : ' disabled')), true) + field('Date', inp('atd', String(x.at || '').slice(0, 10), 'date'), true) + '</div>' + G + field('Time', sel('att', tmOpts(String(x.at || '').slice(11, 16)), String(x.at || '').slice(11, 16), 'Select time'), true) + field('Mode', sel('mode', ['In person', 'Video', 'Phone'], x.mode)) + '</div><input type="hidden" name="at" value="' + esc(x.at || '') + '">' + field('Interviewer / Panel', '<div class="hx-list">' + K.M.users.map(function (u) { return '<label class="hx-check"><input type="checkbox" data-panel value="' + esc(u) + '"' + (x.panel.indexOf(u) >= 0 ? ' checked' : '') + '> ' + esc(u) + '</label>'; }).join('') + '</div>', true) + field('Location / link', inp('loc', x.loc)),
       '<button class="hx-btn" data-act="close">Cancel</button><button class="hx-btn pri" data-act="intSave">' + (i ? 'Reschedule' : 'Schedule') + '</button>');
-    K.UI.intEditing = i; SI = { ov: K.OV, fix: fix, co: CO.v, va: '' }; siDraw();
+    K.UI.intEditing = i; SI = { ov: K.OV, fix: fix, co: CO.v, va: '' }; siDraw(); rdLock(); setTimeout(rdLock, 0);
   }
-  function siPool() { return K.DB.candidates.filter(function (c) { return ['New', 'Shortlisted', 'On hold'].indexOf(c.status) >= 0; }); }
+  function tmOpts(cur) { var l = []; for (var m = 0; m < 1440; m += 15) l.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')); if (cur && l.indexOf(cur) < 0) { l.push(cur); l.sort(); } return l.map(function (t) { var h = +t.slice(0, 2); return [t, (h % 12 || 12) + ':' + t.slice(3) + (h < 12 ? ' AM' : ' PM')]; }); }
+  function siPool() { return K.DB.candidates.filter(function (c) { return ['New', 'Shortlisted', 'On hold'].indexOf(c.status) >= 0 && !openInt(c.id) && !finalDone(c); }); }
+  function finalDone(c) { var l = newRounds(), fin = l[l.length - 1]; return !!fin && mineOf(c).some(function (x) { return x.round === fin && x.status === 'Completed'; }); }
+  function rdLock() { var o = SI && SI.ov; if (!o) return; var rs = o.querySelector('[name="round"]'), on = !!o.querySelector('[name="cand"]').value; if (!rs) return; rs.disabled = !on; var w = rs.closest('.hx-field'), dd = w && w.querySelector('.hx-dd'); if (dd) dd.disabled = !on; if (w) { w.classList.toggle('is-off', !on); w.title = on ? '' : 'Choose the candidate first'; } }
+  /* rounds this candidate already finished, to mark them in the list and warn before repeating one */
+  function doneRd(c, skip) { var o = {}; if (c) mineOf(c).forEach(function (x) { if (x.status === 'Completed' && (!skip || x.id !== skip.id)) o[x.round] = x; }); return o; }
+  /* Screening and Management are no longer offered for new interviews; an old interview keeps its round when it is edited */
+  var NO_RD = ['Screening', 'Management'];
+  function newRounds(keep) { return (K.M.rounds || []).filter(function (r) { return NO_RD.indexOf(r) < 0 || r === keep; }); }
+  function rdOpts(c, skip) { var d = doneRd(c, skip); return newRounds(skip && skip.round).map(function (r) { return [r, d[r] ? r + ' · done on ' + fmt(d[r].at) : r]; }); }
+  C.siRd = function (t) {
+    var o = SI.ov, c = K.cand(o.querySelector('[name="cand"]').value), d = doneRd(c, K.UI.intEditing)[t.value]; K.clearErr(o); if (!d) return;
+    var f = (d.feedback || [])[0], av = f ? (f.r.reduce(function (a, b) { return a + b; }, 0) / f.r.length).toFixed(1) : '';
+    K.modal('Round already done', '<p class="cpx-sub">' + esc(K.cname(c)) + ' already had the ' + esc(t.value) + ' round on ' + esc(time(d)) + (f ? ', rated ★ ' + av + ' (' + esc(f.rec) + ')' : '') + '.</p><p class="hx-help">Do you want to schedule the same round again?</p>', '<button class="hx-btn" data-act="siRdNo">Choose another round</button><button class="hx-btn pri" data-act="mok">Yes, schedule again</button>');
+    K.UI.mok = function () {};
+  };
+  A.siRdNo = function () { K.closeModal(); var s = SI.ov.querySelector('[name="round"]'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); K.enhance(SI.ov); var dd = s.parentNode.querySelector('.hx-dd'); if (dd) dd.textContent = 'Select round'; };
   function siDraw() {
     var o = SI.ov, id = o.querySelector('[name="cand"]').value, c = K.cand(id), q = function (n) { return o.querySelector(n); };
     if (!SI.fix) {
@@ -426,7 +535,7 @@
     var card = q('#si-card'); if (!c) card.innerHTML = ''; else { var j = jr(c), v = K.vac(c.vacancy); card.innerHTML = '<div class="as-card si"><span class="av">' + ini(K.cname(c)) + '</span><span><b>' + esc(K.cname(c)) + '</b><small>' + esc([c.id, v ? v.name : 'Unlinked', coOf(c)].filter(Boolean).join(' · ')) + '</small><small>' + esc(j.mine.length ? 'Rounds so far: ' + j.mine.map(function (i) { return i.round + (i.status === 'Completed' ? ' (done)' : ''); }).join(', ') : 'This is the first round') + '</small></span>' + K.st(c.status) + '</div>'; }
     K.enhance(o);
   }
-  function siPut(id) { var o = SI.ov, c = K.cand(id); o.querySelector('[name="cand"]').value = id || ''; if (c) { SI.co = coOf(c) || '__none'; SI.va = c.vacancy || ''; var r = nextRound(c); if (r) o.querySelector('[name="round"]').value = r; } siDraw(); }
+  function siPut(id) { var o = SI.ov, c = K.cand(id); o.querySelector('[name="cand"]').value = id || ''; if (c) { SI.co = coOf(c) || '__none'; SI.va = c.vacancy || ''; } var rs = o.querySelector('[name="round"]'), cur = rs.value; rs.innerHTML = K.opts(rdOpts(c), '', 'Round*'); rs.value = ''; siDraw(); rdLock(); setTimeout(rdLock, 0); }
   C.siCo = function (t) { SI.co = t.value; SI.va = ''; siPut(''); }; C.siVa = function (t) { SI.va = t.value; var c = K.cand(SI.ov.querySelector('[name="cand"]').value); if (c && SI.va && c.vacancy !== SI.va) return siPut(''); siDraw(); };
   A.siDrop = function () { siPut(''); };
   A.siAdd = function () {
@@ -450,16 +559,16 @@
     var mine = D.interviews.filter(function (x) { return x.cand === i.cand; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; }), can = ['New', 'Shortlisted', 'On hold'].indexOf(c.status) >= 0;
     var docs = (c.cv ? [{ f: c.cv, k: 'CV', w: K.cname(c), g: 'cand', id: c.id }] : []).concat(mine.reduce(function (o, x) { return o.concat((x.feedback || []).filter(function (f) { return f.file; }).map(function (f) { return { f: f.file, k: 'Feedback attachment', w: x.round, g: 'int', id: x.id }; })); }, []), v ? (v.attachments || []).map(function (a) { return { f: a, k: 'Vacancy file', w: v.name, g: 'vac', id: v.id }; }) : []);
     var L3 = cards3(c, v, i, open);
-    var TB = [['details', 'Details'], ['cand', 'Candidate'], ['fb', 'Feedback', fb.length], ['docs', 'Documents', docs.length], ['oth', 'Others for this vacancy', L3[3]]];
+    var TB = [['details', 'Interview details'], ['cand', 'Candidate'], ['fb', 'Feedback', fb.length], ['docs', 'Documents', docs.length]];
     var pen = open ? '<button type="button" class="cpx-pen" data-act="intRes" data-id="' + i.id + '" aria-label="Reschedule interview" title="Reschedule interview"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19l-4 1ZM14 7l3 3"/></svg></button>' : '';
-    var html = IT.t === 'details' ? head('Interview details', pen) + '<div class="hx-kv">' + t('Round', i.round) + t('Date and time', fmt(i.at) + (tm ? ', ' + tm : '')) + t('Interviewer / Panel', i.panel.join(', ')) + t('Mode', i.mode) + t('Location / link', i.loc) + t('Vacancy', v ? v.name : 'Unlinked') + t('Position', v && v.position) + t('Vacancy owner', v && v.owner) + '</div>'
+    var html = IT.t === 'details' ? head('Interview details', '<em class="rec-cnt">' + mine.length + (mine.length === 1 ? ' round' : ' rounds') + '</em>' + pen) + '<div class="ir-all">' + mine.map(function (x, n) { return [x, n]; }).sort(function (a, b) { return (b[0].id === i.id) - (a[0].id === i.id); }).map(function (p) { var x = p[0], n = p[1], me = x.id === i.id, xt = String(x.at).slice(11, 16), f = (x.feedback || [])[0]; return '<div class="ir-box' + (me ? ' me' : '') + '"' + (me ? ' aria-current="true"' : '') + '><div class="ir-bh"><i>' + (n + 1) + '</i><b>' + esc(x.round) + ' round</b>' + K.st(x.status) + (me ? chip('This interview', 'c-navy') : '') + (f ? '<em>★ ' + (f.r.reduce(function (a, b) { return a + b; }, 0) / f.r.length).toFixed(1) + '</em>' : '') + '</div><div class="hx-kv">' + t('Interview ID', x.id) + t('Date and time', fmt(x.at) + (xt ? ', ' + xt : '')) + t('Interviewer / Panel', x.panel.join(', ')) + t('Mode', x.mode) + t('Location / link', x.loc) + (f ? t('Recommendation', f.rec) : t('Feedback', /cheduled/.test(x.status) ? 'Not given yet' : '-')) + '</div></div>'; }).join('') + '</div><div class="hx-kv ir-vac">' + t('Vacancy', v ? v.name : 'Unlinked') + t('Position', v && v.position) + t('Vacancy owner', v && v.owner) + '</div>'
       : IT.t === 'cand' ? head('Candidate details') + '<div class="hx-kv">' + t('Candidate', K.cname(c)) + t('Candidate ID', c.id) + t('Status', c.status) + t('Source', c.source) + t('Total experience', (c.exp || 0) + ' years') + t('Relevant experience', (c.relExp || 0) + ' years') + t('Notice period', c.notice ? c.notice + ' days' : '') + t('Expected salary', usd(c.expSal)) + t('Phone', c.phone) + t('Email', c.email) + '</div>' + (c.education || c.remarks ? '<div class="rec-box">' + (c.education ? '<span>Education</span><p>' + esc(c.education) + '</p>' : '') + (c.remarks ? '<span>Remarks</span><p>' + esc(c.remarks) + '</p>' : '') + '</div>' : '')
-      : IT.t === 'fb' ? (fb.length ? '<div class="rec-fb">' + fbHtml(i) + '</div>' : head('Feedback') + none(open ? 'No feedback yet' : 'No feedback was given', open ? 'Use Give feedback on top after the interview.' : 'This interview is ' + i.status.toLowerCase() + '.'))
-      : IT.t === 'oth' ? L3[2] : head('Documents') + (docs.length ? '<div class="rec-docs">' + docs.map(function (x) { return '<div><i>' + CLIP + '</i><span><b title="' + esc(x.f) + '">' + esc(x.f) + '</b>' + esc(x.k + ' · ' + x.w) + '</span></div>'; }).join('') + '</div>' : none('No documents yet', 'The CV, feedback attachments and vacancy files show here.'));
+      : IT.t === 'fb' ? (fb.length ? head(esc(i.round) + ' round feedback') + '<div class="rec-fb">' + fbHtml(i, 1) + '</div>' : head('Feedback') + none(open ? 'No feedback yet' : 'No feedback was given', open ? 'Use Give feedback on top after the interview.' : 'This interview is ' + i.status.toLowerCase() + '.'))
+      : head('Documents') + (docs.length ? '<div class="rec-docs">' + docs.map(function (x) { return '<div><i>' + CLIP + '</i><span><b title="' + esc(x.f) + '">' + esc(x.f) + '</b>' + esc(x.k + ' · ' + x.w) + '</span></div>'; }).join('') + '</div>' : none('No documents yet', 'The CV, feedback attachments and vacancy files show here.'));
     var rounds = L3[0], score = L3[1], act = actOf(c, mine);
     var body = '<div class="hx-row">' + K.st(i.status) + (open && !late ? chip(ago(days), 'c-navy') : '') + '</div><div class="rec-tabs"><div class="hx-dtabs" role="tablist">' + TB.map(function (x) { var on = x[0] === IT.t; return '<button type="button" role="tab" aria-selected="' + on + '" class="hx-dtab' + (on ? ' on' : '') + '" data-act="intTab" data-id="' + i.id + '" data-v="' + x[0] + '">' + x[1] + (x[2] ? ' (' + x[2] + ')' : '') + '</button>'; }).join('') + '</div>' + html + '</div>' +
       '<div class="rec-low">' + rounds + score + jrBar(c, 'int') + '</div>' + actList(act);
-    K.drawer(esc(K.cname(c)), i.id, body, '<span hidden data-id="' + i.id + '"></span>' + btn('candView', 'Open candidate', c.id) + (open ? btn('intFb', 'Give feedback', '', 'pri') : ''));
+    K.drawer(esc(K.cname(c)), i.id, body, '<span hidden data-id="' + i.id + '"></span>' + (fb.length ? btn('intFbEdit', 'Edit feedback') : '') + btn('intFb', 'Give feedback', '', 'pri').replace('<button', '<button' + (open && !fb.length ? '' : ' disabled title="' + (fb.length ? 'Feedback is already given for this round. Use Edit feedback.' : 'This interview is ' + i.status.toLowerCase() + '.') + '"')));
     K.OV.dataset.rec = i.id;
   }
 
@@ -489,12 +598,21 @@
   function nextOf(o) { return o && o.chain.find(function (s) { return !s.done; }); }
   function appr(o) { return !o || !o.chain.some(function (s) { return s.done; }) ? 'Not started' : nextOf(o) ? 'In progress' : 'Approved'; }
   function ap(o) { var a = appr(o); return chip(a, a === 'Approved' ? 'c-green' : a === 'In progress' ? 'c-amber' : 'c-gray'); }
+  /* Decision and offer: four stages in order. Every candidate sits in the stage they are in, with the one button for the next step */
+  var OS = [['ready', 'Send for approval', 'Interviews are over. Send the candidate for approval to start the decision.'], ['appr', 'Approval', 'HR, technical and management approve one after another.'], ['offer', 'Offer', 'All approvals are done. Issue the offer and record the reply.'], ['sel', 'Selected', 'Offer accepted and selected. Onboarding takes it from here.']];
+  function osOf(c) { var j = jr(c); if (j.stop) return j.p >= 2 ? 'stop' : ''; if (j.p >= 5) return 'sel'; if (j.p >= 3) return 'offer'; if (j.p === 2) return 'appr'; return j.p === 1 && j.acts.some(function (a) { return a[0] === 'jrAppr'; }) && j.mine.some(function (i) { return i.status === 'Completed'; }) ? 'ready' : ''; }
+  A.rlOs = function (b) { IL.ot = b.dataset.v; K.render(); };
   function offerList() {
-    var l = K.DB.candidates.filter(function (c) { return c.status === 'Selected' || jr(c).p >= 2; }).filter(function (c) { var o = offOf(c.id); return CO.cand(c) && (!IL.oa || appr(o) === IL.oa) && (!IL.os || (IL.os === 'Not issued' ? !(o && o.status) : o && o.status === IL.os)) && has(IL.oq, [c.id, c.first, c.last, (K.vac(c.vacancy) || {}).name]); });
-    return '<section class="hx-sec" data-list="Offer List"><div class="hx-sec-h"><p class="hx-sec-t">Decision and offer</p></div><div class="hx-sec-b"><div class="hx-toolbar"><input class="hx-input" placeholder="Search candidate, ID, vacancy" value="' + esc(IL.oq) + '" data-inp="rl_oq">' + pick('oa', ['Not started', 'In progress', 'Approved'], 'All approvals') + pick('os', ['Not issued', 'Issued', 'Negotiating', 'Accepted', 'Declined'], 'All offer statuses') + CO.sel() + '</div>' + (l.length ? '<table class="hx-table"><thead><tr><th>Candidate ID</th><th>Employee ID</th><th>Candidate</th><th>Vacancy</th><th>Stage</th><th>Candidate status</th><th>Approved salary</th><th>Next step</th><th>Offer status</th><th></th></tr></thead><tbody>' + l.map(function (c) {
-      var o = offOf(c.id), n = o ? nextOf(o) : { step: 'HR review', by: 'Sanya Patel (HR)' }; return '<tr class="click" data-act="offerOpen" data-id="' + c.id + '"><td>' + c.id + '</td><td>' + (c.empId || '-') + '</td><td><b>' + esc(K.cname(c)) + '</b></td><td>' + esc((K.vac(c.vacancy) || {}).name || 'Unlinked') + '</td><td>' + jrMini(c) + '</td><td>' + K.st(c.status) + '</td><td>' + (o && o.salary ? K.money(o.salary) : '-') + '</td><td>' + esc(stepOf(c)) + '</td><td>' + (o && o.status ? K.st(o.status) : '-') + '</td>' + dots('offerMenu', c.id) + '</tr>';
-    }).join('') + '</tbody></table>' : '<div class="hx-empty">Nobody is here yet. When the interviews are over, use Send for approval on the candidate page.</div>') + '</div></section>';
+    var base = K.DB.candidates.filter(function (c) { return CO.cand(c) && osOf(c) && fbOk(c); }), cnt = {}; base.forEach(function (c) { var k = osOf(c); cnt[k] = (cnt[k] || 0) + 1; });
+    if (!IL.ot || (!cnt[IL.ot] && IL.ot !== 'stop' && !IL.oset)) IL.ot = (OS.find(function (x) { return cnt[x[0]] && x[0] !== 'sel'; }) || OS.find(function (x) { return cnt[x[0]]; }) || OS[0])[0]; IL.oset = 1;
+    var t = OS.find(function (x) { return x[0] === IL.ot; }) || ['stop', 'Stopped', 'Rejected or backed off after the interviews.'];
+    var l = base.filter(function (c) { var o = offOf(c.id); return osOf(c) === IL.ot && (!IL.os || (IL.os === 'Not issued' ? !(o && o.status) : o && o.status === IL.os)) && has(IL.oq, [c.id, c.first, c.last, (K.vac(c.vacancy) || {}).name]); });
+    var flow = '<nav class="os-flow" aria-label="Decision stages">' + OS.map(function (x, n) { return '<button type="button" data-act="rlOs" data-v="' + x[0] + '" class="' + (IL.ot === x[0] ? 'on' : '') + '"' + (IL.ot === x[0] ? ' aria-current="step"' : '') + '><i>' + (n + 1) + '</i><span>' + x[1] + '</span><b>' + (cnt[x[0]] || 0) + '</b></button>'; }).join('<span class="os-ar" aria-hidden="true">›</span>') + (cnt.stop ? '<button type="button" data-act="rlOs" data-v="stop" class="st' + (IL.ot === 'stop' ? ' on' : '') + '"><span>Stopped</span><b>' + cnt.stop + '</b></button>' : '') + '</nav><p class="os-why">' + esc(t[2]) + '</p>';
+    return '<section class="hx-sec" data-list="Offer List"><div class="hx-sec-h"><p class="hx-sec-t">Decision and offer</p></div><div class="hx-sec-b">' + flow + '<div class="hx-toolbar"><input class="hx-input" placeholder="Search candidate, ID, vacancy" value="' + esc(IL.oq) + '" data-inp="rl_oq">' + (IL.ot === 'offer' ? pick('os', ['Not issued', 'Issued', 'Negotiating', 'Accepted', 'Declined'], 'All offer statuses') : '') + CO.sel() + '</div>' + (l.length ? '<table class="hx-table"><thead><tr><th>Candidate ID</th><th>Candidate</th><th>Vacancy</th><th>Rating</th><th>' + (IL.ot === 'appr' ? 'Approval stage' : IL.ot === 'sel' ? 'Onboarding' : 'Now') + '</th><th>Approved salary</th><th>Offer status</th><th></th></tr></thead><tbody>' + l.map(function (c) {
+      var o = offOf(c.id), j = jr(c), a = j.acts.slice(-1)[0], r = rate(c); return '<tr class="click" data-act="offerOpen" data-id="' + c.id + '"><td>' + c.id + '</td><td><b>' + esc(K.cname(c)) + '</b></td><td>' + esc((K.vac(c.vacancy) || {}).name || 'Unlinked') + '</td><td>' + (r ? '★ ' + r.toFixed(1) : '-') + '</td><td>' + (IL.ot === 'appr' ? apMini(c) : esc(j.now)) + '</td><td>' + (o && o.salary ? K.money(o.salary) : '-') + '</td><td>' + (o && o.status ? K.st(o.status) : '-') + '</td>' + dots('offerMenu', c.id) + '</tr>';
+    }).join('') + '</tbody></table>' : '<div class="hx-empty">' + ({ ready: 'Nobody is waiting to be sent. When a candidate\'s interviews are over, they show here with a Send for approval button.', appr: 'No candidate is waiting for approval.', offer: 'No approved candidate is waiting for an offer.', sel: 'No candidate is selected yet.' }[IL.ot] || 'Nobody here.') + '</div>') + '</div></section>';
   }
+
   function canSel(c, o) { return !nextOf(o) && ['New', 'Shortlisted', 'On hold'].indexOf(c.status) >= 0; }
   A.offerMenu = function (b, e) {
     e.stopPropagation(); var c = K.cand(b.dataset.id), o = mk(c), n = nextOf(o), it = [{ label: 'View', fn: function () { offerView(c); } }];
@@ -504,13 +622,14 @@
   A.offerOpen = function (b) { offerView(K.cand(b.dataset.id)); };
   var OT = { id: '', t: 'offer' };
   A.offTab = function (b) { OT.t = b.dataset.v; offerView(K.cand(b.dataset.id)); };
-  function offerView(c) {
+  function offerView(c) { var o = offOf(c.id); CT = { id: c.id, t: o && nextOf(o) ? 'appr' : 'offer' }; candPage(c.id); }
+  function offerView0(c) {
     var o = mk(c), v = K.vac(c.vacancy) || {}, n = nextOf(o), mine = mineOf(c), L = cards3(c, K.vac(c.vacancy), null, false); if (OT.id !== c.id) OT = { id: c.id, t: 'offer' };
     var html = OT.t === 'offer' ? hd('Offer details') + kvs([['Company', coOf(c)], ['Vacancy', v.name || 'Unlinked'], ['Department', v.dept], ['Expected salary', c.expSal ? K.money(c.expSal) : ''], ['Approved salary', o.salary ? K.money(o.salary) : ''], ['Offer status', o.status || 'Not issued'], ['Offer issued date', o.issued ? fmt(o.issued) : ''], ['Signed approval file', o.approvalFile]])
-      : OT.t === 'oth' ? L[2] : OT.t === 'notes' ? hd('Negotiation notes') + (o.notes ? '<div class="rec-box"><p>' + esc(o.notes) + '</p></div>' : '<div class="rec-emp"><b>No notes yet</b><span>Add them with Edit offer.</span></div>')
+      : OT.t === 'notes' ? hd('Negotiation notes') + (o.notes ? '<div class="rec-box"><p>' + esc(o.notes) + '</p></div>' : '<div class="rec-emp"><b>No notes yet</b><span>Add them with Edit offer.</span></div>')
       : hd('Interview results') + intRows(mine);
     var ap3 = '<section><div class="rec-lh"><h3>Approvals</h3><em>' + o.chain.filter(function (s) { return s.done; }).length + ' of ' + o.chain.length + ' done</em></div><div class="rec-next ap3">' + o.chain.map(function (s, k) { return '<div class="as-p ' + (s.done ? 'done' : s === n ? 'now' : '') + '"><i>' + (s.done ? TICK : k + 1) + '</i><span><b>' + esc(apl(s.step)) + '</b>' + esc(short(s.by) + (s.comment ? ' · ' + s.comment : '')) + '</span><em>' + (s.done ? (s.at ? fmt(s.at).slice(0, 6) : 'Approved') : s === n ? 'Waiting' : 'Later') + '</em></div>'; }).join('') + '</div></section>';
-    K.drawer(esc(K.cname(c)), c.id, '<div class="hx-row">' + K.st(c.status) + '</div><div class="rec-tabs">' + tabsOf('offTab', c.id, OT.t, [['offer', 'Offer'], ['ints', 'Interview results', mine.length], ['notes', 'Notes'], ['oth', 'Others for this vacancy', L[3]]]) + html + '</div><div class="rec-low">' + ap3 + L[1] + jrBar(c, 'offer') + '</div>' + actList(actOf(c, mine)),
+    K.drawer(esc(K.cname(c)), c.id, '<div class="hx-row">' + K.st(c.status) + '</div><div class="rec-tabs">' + tabsOf('offTab', c.id, OT.t, [['offer', 'Offer'], ['ints', 'Interview results', mine.length], ['notes', 'Notes']]) + html + '</div><div class="rec-low">' + ap3 + L[1] + jrBar(c, 'offer') + '</div>' + actList(actOf(c, mine)),
       btn('offerEdit', 'Edit offer', c.id) + (n ? btn('offerApprove', 'Approve', c.id, 'pri') : canSel(c, o) ? btn('offerToSelect', 'Mark as selected', c.id, 'pri') : ''));
     K.OV.dataset.rec = 'OFFER';
   }
@@ -531,11 +650,11 @@
   function candForm(c) {
     K.UI.candSaved = null; var x = c || { first: '', last: '', dob: '', vacancy: '', cv: '', cvStatus: 'Pending', phone: '', email: '', education: '', exp: '', relExp: '', source: '', notice: '', curSal: '', expSal: '', offSal: '', remarks: '' }, G = '<div class="hx-grid2">';
     var co = coOf(x) || CO.v, sld = !!c && c.status === 'Selected', req = !c || sld, vs = csVac(co, x.vacancy, sld, req);
-    var st = [field('Company', sel('company', CO.list(), co, 'Select', 'data-chg="csCo"'), true) + field('Vacancy', sel('vacancy', vs, x.vacancy, 'Select', 'data-chg="csVa"'), req) + '<p class="rec-none cs-n" id="cs-n" role="status" hidden></p>' + G + field('First name', inp('first', x.first), true) + field('Last name', inp('last', x.last), true) + '</div>' + G + field('Date of birth', inp('dob', x.dob, 'date'), true) + field('Phone', inp('phone', x.phone, 'tel'), true) + '</div>' + field('Email', inp('email', x.email, 'email'), true) + field('Education', K.ta('education', x.education)),
+    var st = [field('Company', sel('company', CO.list(), co, 'Select', 'data-chg="csCo"'), true) + '<div class="cs-vr">' + field('Vacancy', sel('vacancy', vs, x.vacancy, 'Select', 'data-chg="csVa"'), req) + '<div class="cs-av" id="cs-av" role="status" aria-live="polite" hidden></div></div>' + '<p class="rec-none cs-n" id="cs-n" role="status" hidden></p>' + G + field('First name', inp('first', x.first), true) + field('Last name', inp('last', x.last), true) + '</div>' + G + field('Date of birth', inp('dob', x.dob, 'date'), true) + field('Phone', inp('phone', x.phone, 'tel'), true) + '</div>' + field('Email', inp('email', x.email, 'email'), true) + field('Education', K.ta('education', x.education)),
       field('Source', sel('source', K.M.sources || [], x.source, 'Select')) + G + field('CV', K.fileInp('cv', x.cv)) + field('CV status', sel('cvStatus', ['Received', 'Pending'], x.cvStatus), true) + '</div>' + G + field('Total experience', inp('exp', x.exp, 'number')) + field('Relevant experience', inp('relExp', x.relExp, 'number')) + '</div>' + field('Notice period (days)', inp('notice', x.notice, 'number')),
       G + field('Current salary (USD)', inp('curSal', x.curSal, 'number')) + field('Expected salary (USD)', inp('expSal', x.expSal, 'number')) + '</div>' + field('Offered salary (USD)', inp('offSal', x.offSal, 'number')) + field('Remarks', K.ta('remarks', x.remarks))];
     K.drawer(c ? 'Edit ' + esc(K.cname(c)) : 'Add candidate', '', '<ol class="sl-steps">' + CS.map(function (n) { return '<li><i></i><span>' + n + '</span></li>'; }).join('') + '</ol>' + st.map(function (h, i) { return '<div class="rec-st" data-st="' + i + '">' + h + '</div>'; }).join(''), '<button class="hx-btn" data-act="csBack">Cancel</button><button class="hx-btn pri" data-act="csNext">Next</button>');
-    K.UI.candEditing = c; CF = { ov: K.OV, n: 0, c: c, sld: sld, req: req }; csNote(); step(0);
+    K.UI.candEditing = c; CF = { ov: K.OV, n: 0, c: c, sld: sld, req: req }; csNote(); csAv(); step(0);
   }
   /* open vacancies of the company. A new candidate always needs one; a selected candidate must keep one that still has room */
   function csVac(co, cur, sld, req) {
@@ -551,9 +670,17 @@
   }
   function refill(ov, f, skip) { Object.keys(f).forEach(function (k) { var e = ov.querySelector('[name="' + k + '"]'); if (e && skip.indexOf(k) < 0 && f[k] != null) e.value = f[k]; }); K.enhance(ov); }
   A.csNewVac = function () { var c = CF.c; detour(CF.ov, CF.ov.querySelector('[name="company"]').value, function (f, v) { candForm(c); refill(CF.ov, f, ['company', 'vacancy']); var co = v ? v.company : f.company; CF.ov.querySelector('[name="company"]').value = co; csFill(co, v ? v.id : ''); }); };
-  function csFill(co, id) { var s = CF.ov.querySelector('[name="vacancy"]'); s.innerHTML = K.opts(csVac(co, id, CF.sld, CF.req), id, CF.req ? 'Vacancy*' : 'Vacancy'); csNote(); K.enhance(CF.ov); }
+  function csFill(co, id) { var s = CF.ov.querySelector('[name="vacancy"]'); s.innerHTML = K.opts(csVac(co, id, CF.sld, CF.req), id, CF.req ? 'Vacancy*' : 'Vacancy'); csNote(); csAv(); K.enhance(CF.ov); }
+  /* seats of the chosen vacancy: openings, selected candidates (rejected and backed off do not count) and what is left */
+  function seats(v) { var n = +v.openings || 0, f = K.filled(v); return { n: n, f: f, l: Math.max(0, n - f) }; }
+  function csAv() {
+    var o = CF.ov, b = o.querySelector('#cs-av'); if (!b) return; var v = K.vac(o.querySelector('[name="vacancy"]').value);
+    if (!v) { b.hidden = true; b.innerHTML = ''; return; }
+    var x = seats(v); b.hidden = false; b.className = 'cs-av' + (x.l ? '' : ' full');
+    b.innerHTML = '<div><b>' + x.n + '</b><span>Total openings</span></div><div><b>' + x.f + '</b><span>Filled</span></div><div><b>' + x.l + '</b><span>Remaining</span></div>';
+  }
   C.csCo = function (t) { var id = CF.ov.querySelector('[name="vacancy"]').value, v = K.vac(id); csFill(t.value, v && v.company === t.value ? id : ''); };
-  C.csVa = function (t) { var v = K.vac(t.value), c = CF.ov.querySelector('[name="company"]'); K.clearErr(CF.ov); if (v && c.value !== v.company) { c.value = v.company; csFill(v.company, v.id); } };
+  C.csVa = function (t) { var v = K.vac(t.value), c = CF.ov.querySelector('[name="company"]'); K.clearErr(CF.ov); if (v && c.value !== v.company) { c.value = v.company; csFill(v.company, v.id); } csAv(); if (v && !CF.c && !seats(v).l) K.setErr(CF.ov, 'Vacancy', 'No positions left in this vacancy'); };
   function step(n) {
     CF.n = n; var o = CF.ov; o.querySelectorAll('.rec-st').forEach(function (d) { d.hidden = +d.dataset.st !== n; }); o.querySelectorAll('.sl-steps li').forEach(function (l, i) { l.className = i < n ? 'done' : i === n ? 'on' : ''; if (i === n) l.setAttribute('aria-current', 'step'); else l.removeAttribute('aria-current'); });
     o.querySelector('[data-act="csBack"]').textContent = n ? 'Back' : 'Cancel'; o.querySelector('[data-act="csNext"]').textContent = n < 2 ? 'Next' : CF.c ? 'Save' : 'Create'; o.querySelector('.hx-drawer-b').scrollTop = 0;
@@ -562,6 +689,7 @@
     var f = K.formData(CF.ov.querySelector('.hx-drawer-b')), ok = true; K.clearErr(CF.ov);
     CN[n].forEach(function (p) { if (!String(f[p[0]] || '').trim()) { K.setErr(CF.ov, p[1], 'Required'); ok = false; } });
     if (!n && CF.req && !K.vac(f.vacancy)) { K.setErr(CF.ov, 'Vacancy', CF.sld ? 'A selected candidate needs a vacancy' : 'Choose a vacancy'); ok = false; }
+    var vv = !n && K.vac(f.vacancy); if (vv && !seats(vv).l && (!CF.c || CF.c.vacancy !== vv.id)) { K.setErr(CF.ov, 'Vacancy', 'No positions left in this vacancy'); ok = false; }
     if (!n && f.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) { K.setErr(CF.ov, 'Email', 'Enter a valid email'); ok = false; } if (!n && f.dob && f.dob >= K.iso(K.today())) { K.setErr(CF.ov, 'Date of birth', 'Must be a past date'); ok = false; } return ok;
   }
   A.csBack = function () { if (CF.n) step(CF.n - 1); else K.closeOverlay(); };
@@ -587,6 +715,7 @@
       oldSt(b); if (!open) return; var m = K.UI.mok; K.MD.querySelector('.hx-mh').insertAdjacentHTML('afterend', '<p class="cpx-sub">' + (to === 'On hold' ? caseText(cs) : 'The onboarding case ' + cs.id + ' will move to Exceptions.') + '</p>'); K.UI.mok = function () { var r = m(); if (r !== false) stopCase(); return r; }; return;
     }
     if (un && !open) return K.confirmBox('Unselect ' + K.cname(c) + '?', 'The status will go back to ' + to + '.', 'Unselect', function () { oldSt(b); });
+    if (to === 'Selected' && !fbOk(c)) return needInt(c, 'selected');
     if (to === 'Selected') return oldSt(b);
     if (open) return K.confirmBox(un ? 'Unselect ' + K.cname(c) + '?' : 'Move back to ' + to + '?', 'The status will go back to ' + to + '. ' + caseText(cs) + (freed(c) && untouched(cs) ? ' The candidate will be unlinked from the vacancy again.' : ''), un ? 'Unselect' : 'Change status', function () { oldSt(b); stopCase(); });
     if (c.status === 'Rejected' || c.status === 'Backed off') return K.confirmBox('Reopen this candidate?', K.cname(c) + ' is ' + c.status + (c.reason ? ' (' + c.reason + ')' : '') + '. The status will change to ' + to + '.', 'Change status', function () { oldSt(b); });
@@ -615,7 +744,7 @@
     K.UI.lvCand = c; K.UI.mok = function () { var r = K.MD.querySelector('[name="lv"]:checked'); if (!r) { K.setErr(K.MD, 'lv', 'Choose a vacancy'); return false; } var v = K.vac(r.value); c.selLink = old ? '' : v.id; c.vacancy = v.id; c.history.push({ date: K.iso(K.today()), text: 'Linked to ' + v.name }); K.closeModal(); K.doSelect(c, v); return false; };
   }
   A.candStatus = function (b) { toStatus(K.cand(b.dataset.id), b.dataset.v); };
-  function stItems(c) { return ALLST.map(function (n) { return { label: n, now: n === c.status, fn: function () { if (n !== c.status) toStatus(c, n); } }; }); }
+  function stItems(c) { return ALLST.filter(function (n) { return n !== 'New'; }).map(function (n) { return { label: n, now: n === c.status, fn: function () { if (n !== c.status) toStatus(c, n); } }; }); }
   A.candStMenu = function (b, e) { e.stopPropagation(); var c = K.cand(b.dataset.id); K.menu(b, (c.status === 'Selected' ? [{ label: 'Unselect', fn: function () { unselect(c); } }] : []).concat(stItems(c).filter(function (x) { return !x.now; }))); };
   var RT = '<svg class="sm-a" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   function subMenu(label, list) {
@@ -627,7 +756,7 @@
     m.addEventListener('mouseover', function (e) { var t = e.target.closest('button'); if (!t) return; if (t === b) show(); else if (!s.contains(t)) hide(); });
   }
   A.candMenu = function (b, e) {
-    e.stopPropagation(); var c = K.cand(b.dataset.id), cs = caseFor(c), l = [{ label: 'View', fn: function () { A.candView({ dataset: { id: c.id } }); } }, { label: 'Edit', fn: function () { candForm(c); } }, { label: 'Change status', fn: function () {} }]; if (c.status === 'Selected') l.push({ label: 'Unselect', fn: function () { unselect(c); } });
+    e.stopPropagation(); var c = K.cand(b.dataset.id), cs = caseFor(c), l = [{ label: 'View', fn: function () { A.candView({ dataset: { id: c.id } }); } }, { label: 'Edit', fn: function () { candForm(c); } }, { label: 'Change status', fn: function () {} }];
     if (['New', 'Shortlisted', 'On hold'].indexOf(c.status) >= 0) l.push({ label: 'Schedule interview', fn: function () { A.intNewFor({ dataset: { id: c.id } }); } });
     if (cs) l.push({ label: 'Open onboarding case', fn: function () { A.openCaseFromCand({ dataset: { id: cs.id } }); } }); l.push({ label: 'Delete', danger: true, fn: function () { K.candDelete(c); } });
     K.menu(b, l); subMenu('Change status', stItems(c));
@@ -655,4 +784,126 @@
   (function () { var n = 0; K.DB.candidates.slice().reverse().forEach(function (c) { if (c.status === 'Shortlisted' && !c.empId) { c.empId = K.next('EMP'); (c.history = c.history || []).push({ date: K.iso(K.today()), text: 'Employee ID ' + c.empId + ' created' }); n++; } }); if (n) K.save(); })();
 
   window.HXREC = { detour: detour, refill: refill, candPage: candPage, intForm: intForm, fbForm: fbForm, candList: candList, askVacancy: askVacancy, candForm: candForm, intList: intList, intRows: intRows, offerList: offerList, interview: interview, feedback: feedback, dash: dash, form: form, view: view };
+  /* no approval, offer or selection without an interview that has feedback */
+  function needInt(c, what) {
+    var op = mineOf(c).find(function (i) { return /cheduled/.test(i.status); });
+    K.modal('Interview needed first', '<p class="cpx-sub">' + esc(K.cname(c)) + ' can be ' + what + ' only after an interview is done and its feedback is given.' + (op ? ' The ' + esc(op.round) + ' interview is scheduled for ' + esc(time(op)) + '.' : ' No interview is done yet.') + '</p>', '<button class="hx-btn" data-act="mclose">Close</button><button class="hx-btn pri" data-act="mok">' + (op ? 'Open interview' : 'Schedule interview') + '</button>');
+    K.UI.mok = function () { setTimeout(function () { if (op) interview(op); else A.intNewFor({ dataset: { id: c.id } }); }, 0); };
+  }
+  [['offerApprove', 'approved'], ['offerEdit', 'given an offer'], ['offerToSelect', 'selected'], ['jrAppr', 'sent for approval']].forEach(function (x) {
+    var f = A[x[0]]; if (!f) return; A[x[0]] = function (b) { var c = K.cand(b.dataset.id); if (c && !fbOk(c)) return needInt(c, x[1]); return f.apply(this, arguments); };
+  });
+  /* interview rounds card: actions on each row */
+  var DOTS3 = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="12" cy="19" r="1.800"/></svg>';
+  function intInfo(x) {
+    var c = K.cand(x.cand) || {}, v = K.vac(c.vacancy), f = (x.feedback || [])[0], tm = String(x.at).slice(11, 16), avg = f ? (f.r.reduce(function (a, b) { return a + b; }, 0) / f.r.length).toFixed(1) + ' / 5' : '';
+    var rows = [['Interview ID', x.id], ['Round', x.round], ['Status', x.status], ['Date and time', fmt(x.at) + (tm ? ', ' + tm : '')], ['Interviewer / Panel', x.panel.join(', ')], ['Mode', x.mode], ['Location / link', x.loc], ['Vacancy', v ? v.name : 'Unlinked'], ['Rating', avg], ['Recommendation', f && f.rec]];
+    var op = /cheduled/.test(x.status), late = op && new Date(x.at) < new Date();
+    K.modal(x.round + ' round', '<p class="cpx-sub">' + esc(K.cname(c)) + ' · ' + esc(c.id) + '</p><div class="hx-kv ii-kv">' + rows.map(function (r) { return '<div><span>' + r[0] + '</span><b>' + esc(r[1] || '-') + '</b></div>'; }).join('') + '</div>', '<button class="hx-btn" data-act="mclose">Close</button>' + (f ? '<button class="hx-btn pri" data-act="mok">View feedback</button>' : late ? '<button class="hx-btn pri" data-act="mok">Give feedback</button>' : op ? '<button class="hx-btn pri" data-act="mok">Reschedule</button>' : ''));
+    K.UI.mok = function () { setTimeout(function () { if (f) fbView(x); else if (late) fbForm(x); else A.intResB({ dataset: { id: x.id } }); }, 0); };
+  }
+  function fbView(x) {
+    var f = x.feedback[0] || {};
+    K.modal(x.round + ' round feedback', '<p class="cpx-sub">' + esc(K.cname(K.cand(x.cand)) + ' · ' + fmt(x.at) + (f.by ? ' · by ' + f.by : '')) + '</p><div class="rec-fb">' + fbHtml(x, 1) + '</div>', '<button class="hx-btn" data-act="mclose">Close</button><button class="hx-btn pri" data-act="mok">Edit feedback</button>');
+    K.UI.mok = function () { setTimeout(function () { A.intFbEdit({ dataset: { id: x.id } }); }, 0); };
+  }
+  A.irMenu = function (b, e) {
+    if (e) e.stopPropagation(); var x = K.DB.interviews.find(function (y) { return y.id === b.dataset.id; }); if (!x) return;
+    var fb = x.feedback && x.feedback.length, op = /cheduled/.test(x.status), it = [];
+    if (fb) it.push({ label: 'View feedback', fn: function () { fbView(x); } }, { label: 'Edit feedback', fn: function () { A.intFbEdit({ dataset: { id: x.id } }); } });
+    else if (op && new Date(x.at) < new Date()) it.push({ label: 'Give feedback', fn: function () { fbForm(x); } });
+    it.unshift({ label: 'View interview details', fn: function () { intInfo(x); } });
+    if (!/^INT/.test((K.OV && K.OV.dataset.rec) || '')) it.push({ label: 'Open interview page', fn: function () { interview(x); } });
+    if (op) it.push({ label: 'Reschedule', fn: function () { A.intResB({ dataset: { id: x.id } }); } }, { label: 'Cancel interview', fn: function () { A.intCancelB({ dataset: { id: x.id } }); } });
+    K.menu(b, it);
+  };
+  /* the interview menus elsewhere get the same quick views */
+  (function () {
+    var o = A.intMenu; if (!o) return;
+    A.intMenu = function (b, e) {
+      o.apply(this, arguments); var x = K.DB.interviews.find(function (y) { return y.id === b.dataset.id; }), ms = document.querySelectorAll('.hx-menu'), m = ms[ms.length - 1]; if (!x || !m) return;
+      var ref = m.querySelector('button'); if (!ref) return;
+      [['View interview details', function () { intInfo(x); }]].concat(x.feedback && x.feedback.length ? [['View feedback', function () { fbView(x); }]] : []).reverse().forEach(function (it) {
+        var nb = ref.cloneNode(false); nb.textContent = it[0]; nb.removeAttribute('data-act'); nb.addEventListener('click', function (ev) { ev.stopPropagation(); m.remove(); it[1](); }, true); m.insertBefore(nb, m.firstChild);
+      });
+    };
+  })();
+  A.irInfo = function (b) { var x = K.DB.interviews.find(function (y) { return y.id === b.dataset.id; }); if (x) intInfo(x); };
+  /* ---------- approval checklist: every approver with status, date and remarks; nothing moves on while one is pending ---------- */
+  function who() { var u = K.ME || K.USER || {}; return u.name || (K.M.users || [])[0] || 'HR'; }
+  function apSt(x) { return x.done ? 'Approved' : x.status === 'Rejected' ? 'Rejected' : 'Pending'; }
+  function apRole(x) { var m = /\(([^)]+)\)/.exec(x.by || ''), r = { HR: 'Human Resources', 'Tech panel': 'Technical panel', Mgmt: 'Management' }; return m ? r[m[1]] || m[1] : apl(x.step); }
+  function apSum(ch) { var a = 0, r = 0; ch.forEach(function (x) { var t = apSt(x); if (t === 'Approved') a++; else if (t === 'Rejected') r++; }); return { t: ch.length, a: a, r: r, p: ch.length - a - r }; }
+  function sumHtml(m) { return '<div class="ap-sum"><div><b>' + m.t + '</b><span>Total approvers</span></div><div class="ok"><b>' + m.a + '</b><span>Approved</span></div><div class="wait"><b>' + m.p + '</b><span>Pending</span></div><div class="no"><b>' + m.r + '</b><span>Rejected</span></div></div>'; }
+  function apCheck(c, mode, open) {
+    if (!c) return; var o = offOf(c.id), ch = o ? o.chain : mk0(), v = K.vac(c.vacancy) || {}, edit = mode === 'track' && !!o;
+    var head = '<div class="ap-who"><div><b>' + esc(K.cname(c)) + '</b><span>' + esc(c.id + ' · ' + (v.name || 'Unlinked')) + '</span></div><div class="ap-to"><span>' + (mode === 'send' ? 'Moving to' : 'Stage') + '</span><b>Approval</b></div></div>';
+    var rows = ch.map(function (x, n) {
+      var st = apSt(x);
+      return '<tr data-n="' + n + '"><td><b>' + esc(short(x.by)) + '</b></td><td>' + esc(apRole(x)) + '</td><td>' + (edit ? sel('aps_' + n, ['Pending', 'Approved', 'Rejected'], st, '', 'data-chg="apRow" aria-label="Status of ' + esc(short(x.by)) + '"') : K.st(st)) + '</td><td>' + (x.at ? fmt(x.at) : '-') + '</td><td>' + (edit ? inp('apr_' + n, x.comment || '', 'text', 'placeholder="Remarks" aria-label="Remarks of ' + esc(short(x.by)) + '"') : esc(x.comment || '-')) + '</td></tr>';
+    }).join('');
+    var hist = o && o.apHist && o.apHist.length ? '<details class="ap-h"><summary>Approval history (' + o.apHist.length + ')</summary><ul>' + o.apHist.slice().reverse().map(function (h) { return '<li><b>' + esc(h.text) + '</b><span>' + esc(h.by + ' · ' + fmt(String(h.at).slice(0, 10)) + (String(h.at).length > 10 ? ', ' + String(h.at).slice(11, 16) : '')) + '</span></li>'; }).join('') + '</ul></details>' : '';
+    var note = mode === 'send' ? '<p class="hx-help">These people approve one after another. The offer can be made only when all of them have approved.</p>' : '<p class="hx-help">The offer stage opens only when every approver has approved. A rejection stops it until it is changed.</p>';
+    K.modal(mode === 'send' ? 'Send for approval' : 'Approval checklist', head + '<div id="ap-sum">' + sumHtml(apSum(ch)) + '</div>' + note + '<div class="ap-tw"><table class="hx-table ap-t"><thead><tr><th>Approver</th><th>Department / Role</th><th>Status</th><th>Approval date</th><th>Remarks</th></tr></thead><tbody>' + rows + '</tbody></table></div>' + hist + '<span class="hx-err" data-err="ap"></span>',
+      '<button class="hx-btn" data-act="mclose">Cancel</button>' + (mode === 'send' ? '<button class="hx-btn pri" data-act="mok">Confirm and send</button>' : edit ? '<button class="hx-btn pri" data-act="mok">Save</button>' : ''));
+    var md = K.MD; md.querySelector('.hx-modal').classList.add('ap-m');
+    K.UI.mok = function () {
+      if (mode === 'send') { sendAppr(c, open); return; }
+      var day = K.iso(K.today()), changed = [], bad = false; K.clearErr(md);
+      ch.forEach(function (x, n) {
+        var st = md.querySelector('[name="aps_' + n + '"]').value, rm = md.querySelector('[name="apr_' + n + '"]').value.trim();
+        if (st === 'Rejected' && !rm) { bad = true; }
+        if (st !== apSt(x) || rm !== (x.comment || '')) changed.push([x, st, rm]);
+      });
+      if (bad) { K.setErr(md, 'ap', 'Write the reason in Remarks for every rejection.'); return false; }
+      changed.forEach(function (y) { var x = y[0], st = y[1]; if (st !== apSt(x)) x.at = st === 'Pending' ? '' : day; x.done = st === 'Approved'; x.status = st; x.comment = y[2]; x.setBy = who(); o.apHist = o.apHist || []; o.apHist.push({ at: new Date().toISOString(), by: who(), text: apl(x.step) + ': ' + st + (y[2] ? ' (' + y[2] + ')' : '') }); c.history.push({ date: day, text: apl(x.step) + ' ' + st.toLowerCase() + (st === 'Rejected' && y[2] ? ': ' + y[2] : '') }); });
+      if (changed.length) { K.audit('Approval checklist updated for ' + c.id); back(c); var m = apSum(ch); K.toast(m.r ? 'Saved. ' + m.r + ' rejected' : m.p ? 'Saved. ' + m.p + ' approval' + (m.p > 1 ? 's' : '') + ' pending' : 'All approvals done'); }
+    };
+  }
+  C.apRow = function () { var md = K.MD; if (!md) return; var l = [].map.call(md.querySelectorAll('.ap-t tbody tr'), function (r) { var st = r.querySelector('select').value; return { done: st === 'Approved', status: st }; }); md.querySelector('#ap-sum').innerHTML = sumHtml(apSum(l)); };
+  A.apCheck = function (b) { apCheck(K.cand(b.dataset.id), 'track'); };
+  /* the approvals card on the candidate page and the menu of the board get the checklist */
+  (function () {
+    var om = A.offerMenu; A.offerMenu = function (b, e) { om(b, e); var c = K.cand(b.dataset.id), ms = document.querySelectorAll('.hx-menu'), m = ms[ms.length - 1]; if (!c || !m || !offOf(c.id)) return; var ref = m.querySelector('button'); if (!ref) return; var nb = ref.cloneNode(false); nb.className = ''; nb.textContent = 'Approval checklist'; nb.removeAttribute('data-act'); nb.addEventListener('click', function (ev) { ev.stopPropagation(); m.remove(); apCheck(c, 'track'); }, true); m.insertBefore(nb, ref.nextSibling); };
+  })();
+
+  /* ---------- Decision and offer board: drag a card to the next stage; a form confirms each move ---------- */
+  var SK = { 'Send for approval': 'ready', 'Ready to send': 'ready', 'Approval': 'appr', 'Offer': 'offer', 'Selected': 'sel', 'Stopped': 'stop' };
+  var MOVES = { ready: ['appr', 'stop'], appr: ['offer', 'stop'], offer: ['sel', 'stop'], sel: [], stop: [] };
+  var DG = null;
+  function colKey(col) { return col && SK[col.dataset.stage]; }
+  function dndBoard(kb) {
+    if (kb.dataset.dnd) return; kb.dataset.dnd = '1';
+    [].forEach.call(kb.querySelectorAll('.ux-ocard'), function (c) { c.setAttribute('draggable', 'true'); c.setAttribute('aria-grabbed', 'false'); });
+    if (!kb.querySelector('.hx-kc[data-stage="Stopped"]')) kb.insertAdjacentHTML('beforeend', '<div class="hx-kc dz-only" data-stage="Stopped"><div class="hx-kh"><span class="hx-kh-t">Stop</span></div><div class="hx-kc-b"><p class="hx-kc-empty">Drop here to reject or mark backed off</p></div></div>');
+    kb.addEventListener('dragstart', function (e) {
+      var card = e.target.closest && e.target.closest('.ux-ocard'); if (!card) return; var from = colKey(card.closest('.hx-kc'));
+      DG = { id: card.dataset.id, from: from, card: card }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', card.dataset.id); } catch (x) {}
+      setTimeout(function () { card.classList.add('dragging'); card.setAttribute('aria-grabbed', 'true'); kb.classList.add('dnd-on'); [].forEach.call(kb.querySelectorAll('.hx-kc'), function (col) { var k = colKey(col); col.classList.toggle('dz-ok', MOVES[from].indexOf(k) >= 0); col.classList.toggle('dz-no', k !== from && MOVES[from].indexOf(k) < 0); }); }, 0);
+    });
+    kb.addEventListener('dragover', function (e) { if (!DG) return; var col = e.target.closest && e.target.closest('.hx-kc'); if (!col) return; var ok = MOVES[DG.from].indexOf(colKey(col)) >= 0; if (ok) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } [].forEach.call(kb.querySelectorAll('.dz-hov'), function (x) { if (x !== col) x.classList.remove('dz-hov'); }); col.classList.toggle('dz-hov', ok); });
+    kb.addEventListener('dragleave', function (e) { var col = e.target.closest && e.target.closest('.hx-kc'); if (col && !col.contains(e.relatedTarget)) col.classList.remove('dz-hov'); });
+    kb.addEventListener('drop', function (e) { if (!DG) return; var col = e.target.closest && e.target.closest('.hx-kc'), to = colKey(col); e.preventDefault(); var d = DG; end(kb); if (!to || to === d.from) return; if (MOVES[d.from].indexOf(to) < 0) { K.toast(d.from === 'sel' || d.from === 'stop' ? 'A ' + (d.from === 'sel' ? 'selected' : 'stopped') + ' candidate cannot be moved back here' : 'Move one stage at a time', true); return; } if (col) col.querySelector('.hx-kc-b') && col.querySelector('.hx-kc-b').prepend(d.card); move(K.cand(d.id), d.from, to); });
+    kb.addEventListener('dragend', function () { end(kb); });
+  }
+  function end(kb) { DG = null; kb.classList.remove('dnd-on'); [].forEach.call(kb.querySelectorAll('.dragging'), function (x) { x.classList.remove('dragging'); x.setAttribute('aria-grabbed', 'false'); }); [].forEach.call(kb.querySelectorAll('.dz-ok,.dz-no,.dz-hov'), function (x) { x.classList.remove('dz-ok', 'dz-no', 'dz-hov'); }); }
+  /* a cancelled move puts the card back where it was: the board is drawn again from the saved data */
+  function undo() { setTimeout(function () { if (!K.MD) K.render(); }, 0); }
+  function wrapCancel() { var md = K.MD; if (!md) return; var done = false, ok = K.UI.mok; K.UI.mok = function () { var r = ok && ok.apply(this, arguments); if (r !== false) done = true; return r; }; new MutationObserver(function (l, ob) { if (!document.contains(md)) { ob.disconnect(); if (!done) K.render(); } }).observe(document.body, { childList: true }); }
+  function move(c, from, to) {
+    if (!c) return undo();
+    if (to === 'appr') { apCheck(c, 'send', false); return wrapCancel(); }
+    if (to === 'offer') { var m = apSum(offOf(c.id) ? offOf(c.id).chain : mk0()); K.toast(m.r ? 'Rejected by ' + m.r + ' approver' + (m.r > 1 ? 's' : '') + '. Change it in the checklist first.' : m.p + ' approval' + (m.p > 1 ? 's are' : ' is') + ' still pending', true); apCheck(c, 'track'); return wrapCancel(); }
+    var v = K.vac(c.vacancy) || {}, o = offOf(c.id), head = '<div class="ap-who"><div><b>' + esc(K.cname(c)) + '</b><span>' + esc(c.id + ' · ' + (v.name || 'Unlinked')) + '</span></div><div class="ap-to"><span>Moving to</span><b>' + (to === 'sel' ? 'Selected' : 'Stopped') + '</b></div></div>';
+    if (to === 'sel') {
+      if (o && nextOf(o)) { K.toast('Approvals are still pending', true); return undo(); }
+      K.modal('Move to Selected', head + '<p class="hx-help">The offer must be accepted before the candidate is selected.</p><div class="hx-grid2">' + field('Offer status', sel('st', ['Issued', 'Negotiating', 'Accepted', 'Declined'], (o && o.status) || '', 'Not issued'), true) + field('Approved salary (USD)', inp('sal', (o && o.salary) || '', 'number'), true) + '</div>' + field('Offer issued date', inp('iss', (o && o.issued) || K.iso(K.today()), 'date'), true), '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Confirm</button>');
+      var md = K.MD; K.UI.mok = function () { var f = K.formData(md.querySelector('.hx-modal')), ok = true; K.clearErr(md); if (f.st !== 'Accepted') { K.setErr(md, 'Offer status', 'Only an accepted offer can be selected'); ok = false; } if (!(+f.sal > 0)) { K.setErr(md, 'Approved salary (USD)', 'Enter the salary'); ok = false; } if (!f.iss) { K.setErr(md, 'Offer issued date', 'Required'); ok = false; } if (!ok) return false; var oo = mk(c); Object.assign(oo, { status: 'Accepted', salary: f.sal, issued: f.iss }); c.offSal = f.sal; K.save(); setTimeout(function () { K.selectFlow(c); }, 0); };
+      return wrapCancel();
+    }
+    K.modal('Stop this candidate', head + '<div class="hx-grid2">' + field('Status', sel('st', ['Rejected', 'Backed off'], '', 'Select'), true) + field('Date', inp('dt', K.iso(K.today()), 'date'), true) + '</div>' + field('Reason', K.ta('rs', ''), true), '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Confirm</button>');
+    var m2 = K.MD; K.UI.mok = function () { var f = K.formData(m2.querySelector('.hx-modal')), ok = true; K.clearErr(m2); if (!f.st) { K.setErr(m2, 'Status', 'Required'); ok = false; } if (!f.rs.trim()) { K.setErr(m2, 'Reason', 'Required'); ok = false; } if (!ok) return false; c.status = f.st; c.reason = f.rs.trim(); c.statusDate = f.dt; c.history.push({ date: f.dt, text: 'Status → ' + f.st + ': ' + c.reason }); K.audit(c.id + ' ' + f.st + ' from Decision and offer'); K.save(); K.render(); K.toast(K.cname(c) + ' ' + f.st.toLowerCase()); };
+    wrapCancel();
+  }
+  new MutationObserver(function () { var kb = document.querySelector('.ux-okb:not([data-dnd])'); if (kb) dndBoard(kb); [].forEach.call(document.querySelectorAll('.ux-okb .hx-kc[data-stage="Ready to send"] .hx-kh-t'), function (t) { t.textContent = 'Send for approval'; t.parentNode.parentNode.dataset.stage = 'Send for approval'; }); }).observe(document.body, { childList: true, subtree: true });
 })();

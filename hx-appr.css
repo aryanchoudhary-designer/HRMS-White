@@ -1,0 +1,157 @@
+/* hx-appr.js: Decision and offer forms, same width as the other forms (Schedule interview) */
+.hx-modal-wrap .hx-modal.ap-m,.hx-modal-wrap .hx-modal.apx-m{width:min(480px,94vw)!important;max-width:94vw!important}
+.apx-l{max-height:50vh}
+.ux2-ap.apx-c .ux2-ap-h > span.hx-chip:not(.ux2-ap-k):not(.ux2-ap-s){display:inline-flex;flex-direction:row;flex:0 0 auto;align-items:center;justify-content:center;min-height:28px;padding:4px 14px;margin-left:auto;white-space:nowrap}
+.apx-c .apx-act{display:flex;flex:0 0 auto;gap:8px}
+.apx-act .hx-btn:disabled{opacity:.45;cursor:not-allowed}
+.apx-c .ux2-ap-g input:disabled{background:#f5f7fc;cursor:not-allowed}
+.hx-modal.ap-m .hx-mf .hx-btn.pri:disabled,.hx-modal.apx-m .hx-mf .hx-btn.pri:disabled{opacity:.5;cursor:not-allowed}
+.hx-modal.apx-m .hx-grid2{gap:12px}
+.hx-modal.apx-m .hx-field{margin:0}
+/* three-dot menu on cards: top right, only on hover or keyboard focus */
+.hx-kcard .hx-kcard-top{display:flex;align-items:center;gap:6px}
+.hx-kcard .hx-kcard-top > .hx-kdate{margin-right:auto}
+.hx-kcard .apx-km{flex:0 0 28px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:#eef2f9;color:#253555;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .15s}
+.hx-kcard:hover .apx-km,.hx-kcard:focus-within .apx-km,.hx-kcard .apx-km:focus-visible{opacity:1;pointer-events:auto}
+.hx-kcard .apx-km:hover{background:#dfe5f1}
+@media (hover:none){.hx-kcard .apx-km{opacity:1;pointer-events:auto}}
+/* recruitment fixes */
+[data-act="vacLink"],[data-act="offerEdit"]{display:none!important}
+#cs-av,.ux2-open-s{display:none!important}
+#si-card{display:none!important}
+.ir-box.me{border-color:var(--sl-line,#e8ecf6)!important;box-shadow:none!important;background:#fff!important}
+.ir-box.me .ir-bh .hx-chip.c-navy{display:none}
+ol.jv.apx-jv li.apx-red > i{background:#fee2e2!important;color:#b91c1c!important;border-color:#fecaca!important}
+ol.jv.apx-jv li > i svg{width:14px;height:14px}
+.apx-rl{max-height:46vh;margin-top:4px}
+.apx-rl button > span{flex:1}
+/* assets: photo as a normal field with an upload button */
+#as-photo.apx-phbox{border:0!important;padding:0!important;background:none!important}
+.as-up.apx-up{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 16px;font:500 14px Montserrat,system-ui,sans-serif;color:#8a8a8a;border:0;cursor:pointer}
+.as-up.apx-up i{display:inline-flex;color:#253555;font-style:normal}
+.as-up.apx-up:hover i{color:#0f1d3a}
+/* histories in the normal form width */
+.hx-modal.apx-hm .apx-st{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.apx-st > div{padding:10px 12px;border-radius:16px;background:#f5f7fc;display:flex;flex-direction:column;gap:2px;min-width:0}
+.apx-st b{font:600 18px/24px Montserrat,sans-serif;color:#253555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-st span{font-size:11px;color:#6d6d6d}
+.apx-hs{margin:16px 0 8px!important;font-size:14px;font-weight:600;color:#3d3d3d}
+.apx-line{margin:10px 0 0;font-size:12px;color:#6d6d6d}
+.apx-hl{display:flex;flex-direction:column;gap:8px;max-height:44vh;overflow:auto;padding-right:2px}
+.apx-hc{display:flex;flex-direction:column;gap:10px;width:100%;padding:12px 14px;border:1px solid #e8ecf6;border-radius:18px;background:#fff;text-align:left;cursor:pointer;font-family:Montserrat,system-ui,sans-serif}
+.apx-hc:hover{border-color:#c9d3e6;background:#fafbfe}
+.apx-hc-h{display:flex;align-items:center;gap:10px}
+.apx-hc-h em{flex:0 0 34px;height:34px;border-radius:50%;background:#e8ecf6;color:#253555;font:600 12px/34px Montserrat,sans-serif;text-align:center;font-style:normal}
+.apx-hc-h > span:not(.hx-chip){display:flex;flex-direction:column;min-width:0;flex:1}
+.apx-hc-h b{font-size:14px;font-weight:600;color:#3d3d3d}
+.apx-hc-h small{font-size:12px;color:#6d6d6d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-hc-h .hx-chip{flex-shrink:0}
+.apx-amt{flex-shrink:0;font-size:14px;font-weight:600;color:#253555}
+.apx-hc-p{margin:0;font-size:13px;color:#3d3d3d}
+.apx-hc-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding-top:10px;border-top:1px solid #f0f2f8}
+.apx-hc-g > div{display:flex;flex-direction:column;min-width:0}
+.apx-hc-g span{font-size:11px;color:#6d6d6d}
+.apx-hc-g b{font-size:13px;font-weight:500;color:#3d3d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* asset picker in the normal form width */
+.hx-modal.apx-pk .mp-tools{display:block;margin-bottom:10px}
+.hx-modal.apx-pk .apx-sq input{flex:1;border:0;outline:0;background:none;font:500 14px Montserrat,system-ui,sans-serif;color:#3d3d3d}
+.hx-modal.apx-pk .mp-list{max-height:52vh}
+.hx-modal.apx-pk .mp-list table,.hx-modal.apx-pk .mp-list tbody{display:block;width:100%;border:0}
+.hx-modal.apx-pk .mp-list thead{display:none}
+.hx-modal.apx-pk .mp-list tr[data-tag]{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"name name st" "id co st";column-gap:6px;row-gap:2px;align-items:center;padding:10px 14px;margin:0 0 8px;border:1px solid #e8ecf6;border-radius:16px;background:#fff;cursor:pointer}
+.hx-modal.apx-pk .mp-list tr[data-tag]:hover{border-color:#c9d3e6;background:#fafbfe}
+.hx-modal.apx-pk .mp-list td{display:block;padding:0!important;border:0!important;background:none!important;height:auto!important;min-height:0!important;font-size:12px;color:#6d6d6d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:none!important}
+.hx-modal.apx-pk .mp-list td:nth-child(1){grid-area:id}
+.hx-modal.apx-pk .mp-list td:nth-child(1)::after{content:" ·"}
+.hx-modal.apx-pk .mp-list td:nth-child(2){grid-area:name;font-size:14px;color:#3d3d3d}
+.hx-modal.apx-pk .mp-list td:nth-child(3){display:none}
+.hx-modal.apx-pk .mp-list td:nth-child(4){grid-area:co}
+.hx-modal.apx-pk .mp-list td:nth-child(5){grid-area:st;overflow:visible}
+/* audit: no inline list, the asset comes from the + field */
+.au-q > input[data-inp="auQ"],.au-q > #au-res{display:none!important}
+.apx-auf[hidden]{display:none!important}
+/* Service List search */
+.hx-toolbar .apx-svq{width:260px;max-width:100%}
+/* Issue and return cards */
+.apx-tcs{display:flex!important;flex-direction:column}
+.apx-tc{display:flex;flex-direction:column;gap:12px;height:100%;min-height:0}
+.apx-tc-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.apx-tc-h h3{margin:0;font:600 16px/24px Montserrat,sans-serif;color:#3d3d3d}
+.apx-tc-h p{margin:2px 0 0;font-size:12px;color:#6d6d6d}
+.apx-vb{flex-shrink:0;height:30px;padding:0 14px;border:1px solid #253555;border-radius:999px;background:#fff;color:#253555;font:500 12px Montserrat,sans-serif;cursor:pointer}
+.apx-vb:hover{background:#eef2f9}
+.apx-ta{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #e8ecf6;border-radius:16px}
+.apx-ta .as-th{flex:0 0 52px;width:52px;height:52px;border-radius:14px;overflow:hidden}
+.apx-ta > span:not(.hx-chip):not(.as-th){display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.apx-ta b{font-size:15px;font-weight:600;color:#253555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-ta small{font-size:12px;color:#6d6d6d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-ta .hx-chip{flex-shrink:0}
+.apx-tcs .apx-st b{font-size:14px;line-height:20px}
+.apx-tl{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
+.apx-tr{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e8ecf6;border-radius:16px;background:#fff}
+.apx-tr em{flex:0 0 34px;height:34px;border-radius:50%;background:#e8ecf6;color:#253555;font:600 12px/34px Montserrat,sans-serif;text-align:center;font-style:normal}
+.apx-tr > span:not(.hx-chip){display:flex;flex-direction:column;min-width:0;flex:1}
+.apx-tr b{font-size:14px;font-weight:600;color:#3d3d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-tr small{font-size:12px;color:#6d6d6d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-tr .hx-chip{flex-shrink:0}
+.apx-t2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.apx-t2 > div{padding:8px 12px;border-radius:14px;background:#f5f7fc;display:flex;flex-direction:column;min-width:0}
+.apx-t2 span{font-size:11px;color:#6d6d6d}.apx-t2 b{font-size:13px;font-weight:600;color:#253555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-none{margin:0;padding:16px;border:1px dashed #dfe5f1;border-radius:16px;text-align:center;font-size:13px;color:#6d6d6d}
+.hx-modal.apx-pk .apx-sq{display:flex;align-items:center;gap:8px;height:44px;padding:0 14px;border:1px solid #dfe5f1;border-radius:999px;color:#6d6d6d;background:#fff}
+.hx-modal.apx-pk .apx-sq:focus-within{border-color:#253555}
+/* Expenses, Refunds and Credits stay inside the page, not in the left menu */
+.hx-side .ux2-sub{display:none!important}
+.as-seg[hidden]:has([data-act="exView"]){display:flex!important}
+.apx-tcs .apx-st{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.apx-tcs .apx-st > div{padding:8px 10px}
+/* company menu at the top right of a page */
+.apx-cos{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:3}
+.apx-cob{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:200px;height:40px;padding:0 14px 0 16px;border:1px solid #dfe5f1;border-radius:999px;background:#fff;color:#3d3d3d;font:500 14px Montserrat,system-ui,sans-serif;cursor:pointer}
+.apx-cob:hover{border-color:#c9d3e6}
+.apx-cob span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.apx-cos2{display:inline-flex;flex-shrink:0}
+/* company list, in the style of the app's filter lists */
+.apx-pop{position:fixed;z-index:2147482500;max-width:320px;padding:10px;border-radius:18px;background:#fff;box-shadow:0 8px 28px rgba(15,23,42,.14),0 0 0 1px #eef1f7;display:flex;flex-direction:column;gap:8px;font-family:Montserrat,system-ui,sans-serif}
+.apx-pop-q{height:38px;padding:0 14px;border:1.5px solid #253555;border-radius:999px;outline:0;font:500 14px Montserrat,system-ui,sans-serif;color:#3d3d3d}
+.apx-pop-l{display:flex;flex-direction:column;gap:2px;max-height:280px;overflow:auto}
+.apx-pop-l button{display:block;width:100%;text-align:left;padding:9px 12px;border:0;border-radius:999px;background:none;font:500 14px Montserrat,system-ui,sans-serif;color:#3d3d3d;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apx-pop-l button:hover{background:#f3f5fa}
+.apx-pop-l button.on{background:#e8ecf6;color:#253555}
+.apx-pop-none{margin:6px 8px;font-size:13px;color:#6d6d6d}
+/* Write off: the usual form width */
+.hx-modal-wrap .hx-modal:has(.wo-card){width:min(480px,94vw)!important}
+.hx-modal:has(.wo-card) .wo-kv{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+/* Add asset: no quantity hint under the field */
+.hx-help.as-qh{display:none!important}
+.ux2-ap.apx-c .ux2-ap-h b,.ux2-ap.apx-c .ux2-ap-h small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ux2-ap.apx-c .ux2-ap-h:has([data-apx="no"]){gap:6px}
+.ux2-ap.apx-c .ux2-ap-h:has([data-apx="no"]) .apx-act{gap:6px}
+.ux2-ap.apx-c .ux2-ap-h:has([data-apx="no"]) .hx-btn.sm{padding-left:10px!important;padding-right:10px!important;min-width:0}
+.ux2-ap.apx-c .ux2-ap-h:has([data-apx="no"]) > span.hx-chip:not(.ux2-ap-k):not(.ux2-ap-s){padding:4px 10px}
+/* Performance review and Salary increment: the usual form width; title, steps and buttons stay in view, only the fields scroll */
+.hx-modal-wrap .hx-modal.pf-m{width:min(480px,94vw)!important;display:flex;flex-direction:column;max-height:90vh}
+.hx-modal-wrap .hx-modal.pf-m:has(> .pf-st,> .pf-hk){overflow:hidden}
+.hx-modal.pf-m > *{flex-shrink:0}
+.hx-modal.pf-m > .pf-st:not([hidden]),.hx-modal.pf-m > .pf-hk{display:flex!important;flex-direction:column;gap:12px;flex:0 1 auto;min-height:0;overflow-y:auto;margin-left:-24px;margin-right:-24px;padding:2px 24px}
+.hx-modal.pf-m > .pf-st > *,.hx-modal.pf-m > .pf-hk > *{flex-shrink:0}
+.hx-modal.pf-m:has(> .pf-st[data-st="1"]:not([hidden])) > .hx-mf{margin:0 -24px!important;padding:16px 24px 0;border-top:1px solid #e8ecf6}
+/* popup forms taller than the screen: title and buttons stay, the fields scroll between them */
+.hx-modal.fx-sc{scroll-padding:72px 0 84px}
+.hx-modal.fx-sc > *{flex-shrink:0}
+.hx-modal-wrap .hx-modal.fx-sc > .hx-mh{position:sticky;top:-24px;z-index:6;margin:-24px -24px 0;padding:24px 24px 12px;background:#fff}
+.hx-modal-wrap .hx-modal.fx-sc > .hx-mf{position:sticky;bottom:-24px;z-index:6;margin:8px -24px -24px!important;padding:16px 24px 24px;background:#fff;border-top:1px solid #e8ecf6}
+/* Edit reminders: the usual form width */
+.hx-modal-wrap .hx-modal.ux-remm{width:min(480px,94vw)!important}
+/* small native popups that hold a field (Create Branch, Create Role): the same form width */
+[role="dialog"][aria-modal="true"][style*="width: 400px"]:has(input:not([type="checkbox"]):not([type="radio"]),textarea){width:min(480px,94vw)!important}
+/* the people list opens in the same width as the form it belongs to */
+.ux2-pk .hx-modal{width:min(480px,94vw)!important}
+.ux2-pk .ux2-pk-q input{outline:0!important;box-shadow:none!important}.ux2-pk .ux2-pk-q:focus-within{border-color:#253555}
+.ux2-pk .ux2-pk-f select{padding-left:12px;padding-right:4px;font-size:12px;text-overflow:ellipsis}
+/* asset picker: All / Movable / Immovable, and no sideways scroll */
+.hx-modal.apx-pk .apx-kind{display:flex;margin-top:10px}
+.hx-modal.apx-pk .apx-kind button{flex:1}
+.hx-modal.apx-pk .mp-list tr[data-tag][hidden]{display:none!important}
+.hx-modal.apx-pk .mp-list table.hx-table{margin:0!important;min-width:0!important;width:100%!important}
+.hx-modal.apx-pk .mp-list{height:52vh;overflow-x:hidden}

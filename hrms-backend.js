@@ -121658,7 +121658,9 @@ var toAuthenticatedUser = async (session) => {
 var authMiddleware = async (req, _res, next) => {
   try {
     const accessToken = getAuthAccessToken(req);
-    const session = accessToken ? await authRepository.findActiveSessionByTokenHash(hash2(accessToken)) : null;
+    let session = accessToken ? await authRepository.findActiveSessionByTokenHash(hash2(accessToken)) : null;
+    const hxCo = req.headers && (req.headers["x-hx-company"] || req.headers["X-Hx-Company"]);
+    if (session && hxCo && !isCasualWorkspace(session.workspace)) session = { ...session, currentCompanyId: String(hxCo) };
     if (!session) {
       throw createError(
         "You are not logged in",

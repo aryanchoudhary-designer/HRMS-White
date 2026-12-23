@@ -32,7 +32,8 @@ Without it the database can't start, sign-in fails and the login page shows.
 | `hrms-backend.js` | HRMS API (runs in the worker) |
 | `pg-wasm.js`, `pg-fs.js` | Postgres engine for the browser |
 | `hrms-data.json` | Schema + seed data (add this file) |
-| `hx.js`, `hx.css`, `hx-*.js` | Recruitment, Onboarding, Assets and Admin Expenses modules |
+| `hrms-extra.json` | Extra demo data loaded next to `hrms-data.json` |
+| `hx.js`, `hx.css`, `hx-*.js/.css` | Recruitment, Onboarding, Assets, Admin Expenses, Facilities, Calendar, Contact book, Employees bars and company menus |
 | `ui-pattern.js/.css`, `add-employee.js` | Shared UI layer and the Add Employee form |
 
 

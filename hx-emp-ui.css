@@ -1,0 +1,15 @@
+/* Employees and attendance pages (see hx-emp-ui.js) */
+.mg-nav [data-navigation-menu-section-id]:not([data-navigation-menu-section-id="all"]){display:none!important}
+.mg-box{display:flex;flex-direction:column;gap:4px;padding:4px 8px 12px;font-family:Montserrat,system-ui,sans-serif}
+.mg-h{margin:8px 4px 4px;font-size:16px;line-height:24px;font-weight:600;color:#3d3d3d}
+.mg-l,.mg-l ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.mg-r{display:flex;align-items:center;gap:6px;padding:6px 10px 6px calc(6px + var(--lv,0) * 14px);border-radius:999px;cursor:pointer;color:#3d3d3d}
+.mg-r:hover{background:#e8ecf6}
+.mg-r.on{background:#253555;color:#fff}.mg-r.on small{color:#cbd8ec}
+.mg-t{flex-shrink:0;width:20px;height:20px;border:0;background:none;padding:0;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:transform .15s}
+.mg-t.open{transform:rotate(90deg)}
+.mg-dot{flex-shrink:0;width:20px;display:inline-flex;justify-content:center}.mg-dot::before{content:"";width:6px;height:6px;border-radius:999px;background:#8a94a6}
+.mg-r.on .mg-dot::before{background:#fff}
+.mg-x{display:flex;flex-direction:column;min-width:0}
+.mg-x b{font-size:13px;line-height:18px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mg-x small{font-size:11px;line-height:14px;color:#6d6d6d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

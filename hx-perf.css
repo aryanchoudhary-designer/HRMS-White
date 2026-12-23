@@ -1,0 +1,57 @@
+/* Employee Profile: Performance & Salary (see hx-perf.js) */
+.pf-p{display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid #e8ecf6;border-radius:24px}
+.pf-p .hx-sec-b{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:110px}
+.pf-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pf-acts{display:flex;gap:8px}
+.pf-k{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.pf-k>div{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1.5px solid #e8ecf6;border-radius:16px;background:#fff;min-width:0}
+.pf-k span{font-size:12px;line-height:16px;color:#6d6d6d}
+.pf-k b{font-size:14px;line-height:20px;font-weight:600;color:#3d3d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-p .sl-lt{margin:8px 0 0}
+.pf-ib{width:28px;height:28px;border:0;border-radius:8px;background:none;color:#4f4f4f;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.pf-ib:hover{background:#e8ecf6;color:#253555}
+/* increment history as a timeline */
+.pf-tl{display:flex;flex-direction:column;gap:0;padding-left:4px}
+.pf-ti{position:relative;display:flex;gap:12px;align-items:flex-start;padding:0 0 14px}
+.pf-ti::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:#e8ecf6}
+.pf-ti:last-child::before{display:none}
+.pf-ti>i{flex-shrink:0;width:28px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:14px;font-weight:700;background:#f4f6fb;color:#253555}
+.pf-ti>i.up{background:#d6ffe1;color:#076f24}.pf-ti>i.down{background:#fee2e2;color:#b91c1c}
+.pf-ti.start>i{font-size:10px;color:#8a94a6}
+.pf-tb{flex:1;min-width:0;padding:8px 12px;border:1.5px solid #e8ecf6;border-radius:14px;background:#fff}
+.pf-th{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pf-th b{font-size:14px;font-weight:600;color:#3d3d3d}
+.pf-tb p{margin:4px 0 0;font-size:12px;color:#4f4f4f}
+.pf-tb small{display:block;margin-top:2px;font-size:11px;color:#6d6d6d}
+.pf-ti .pf-ib{margin-top:6px}
+/* forms */
+.hx-modal.pf-m{width:min(640px,94vw)!important;max-height:90vh;overflow:auto}
+.pf-st[hidden],.pf-hk[hidden]{display:none!important}
+.pf-st{display:flex;flex-direction:column;gap:12px}
+.pf-hk{display:flex;flex-direction:column;gap:12px}
+.pf-cur,.pf-new{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:#f4f6fb}
+.pf-cur span,.pf-new span{font-size:12px;color:#6d6d6d}
+.pf-cur b,.pf-new b{font-size:16px;font-weight:600;color:#3d3d3d}
+.pf-new{background:#eef8f1}.pf-new em{margin-left:auto;font-style:normal;font-size:12px;font-weight:600;color:#076f24}
+.pf-mode{display:flex;gap:16px;padding:0 8px}
+.pf-off{opacity:.45}
+.pf-avg{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:16px;background:#f4f6fb}
+.pf-avg b{font-size:24px;line-height:28px;font-weight:600;color:#253555}
+.pf-avg span{display:flex;flex-direction:column;font-size:13px;font-weight:600;color:#3d3d3d}
+.pf-avg small{font-size:11px;font-weight:400;color:#6d6d6d}
+.pf-r>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:12px}
+.pf-r>div.bad{background:#fee2e2}
+.pf-r p{margin:0;display:flex;flex-direction:column}.pf-r p b{font-size:13px;font-weight:500;color:#3d3d3d}.pf-r p small{font-size:11px;color:#6d6d6d}
+.pf-r span{display:flex;gap:6px}
+.pf-r button{width:32px;height:32px;border-radius:10px;border:1.5px solid #e8ecf6;background:#fff;font-size:13px;font-weight:600;color:#4f4f4f;cursor:pointer}
+.pf-r button.on{background:#253555;border-color:#253555;color:#fff}
+.pf-rows>div{display:grid;grid-template-columns:180px 1fr 24px;align-items:center;gap:10px;font-size:12px}
+.pf-rows i{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}.pf-rows u{display:block;height:8px;border-radius:4px;background:#e8ecf6}.pf-rows u.on{background:#345995}
+@media (max-width:1300px){.pf-k{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Onboarding leaves the employee profile; its orientation plan has its own item */
+[data-hx-ep="onboarding"]{display:none!important}
+/* the orientation plan is no longer opened from the onboarding case */
+[data-act="cpOrient"]{display:none!important}
+.or-note{margin:0!important}
+.pf-p .hx-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}

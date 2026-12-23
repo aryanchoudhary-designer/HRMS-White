@@ -289,6 +289,7 @@
     else if (ROUTE === 'assets') html = renderAssets();
     else if (ROUTE === 'adminExpenses') html = renderExpenses();
     else if (ROUTE === 'settings') html = renderSettings();
+    else if (window.HXPAGES && window.HXPAGES[ROUTE]) html = window.HXPAGES[ROUTE]();
     else html = renderPlaceholder();
     ROOT.innerHTML = '<div class="hx' + slc() + '">' + html + '</div>';
     afterRender();
@@ -639,7 +640,6 @@
     var items = [{ label: 'View', fn: function () { ACTIONS.intView({ dataset: { id: i.id } }); } }];
     if (i.status === 'Scheduled' || i.status === 'Rescheduled') { items.push({ label: 'Give feedback', fn: function () { feedbackForm(i); } }); items.push({ label: 'Reschedule', fn: function () { intForm(i); } }); items.push({ label: 'Cancel interview', danger: true, fn: function () { i.status = 'Cancelled'; audit('Cancelled ' + i.id); rerender(); toast('Interview cancelled'); } }); }
     if (i.feedback.length) items.push({ label: 'View feedback', fn: function () { feedbackView(i); } });
-    items.push({ label: 'Open candidate', fn: function () { candView(i.cand); } });
     menu(b, items);
   };
   ACTIONS.intNew = function () { intForm(null); };
@@ -829,7 +829,7 @@
       if (cs.visa.status !== 'Approved') miss.push('Visa approved'); if (!cs.visa.legs.length) miss.push('At least one flight leg'); if (!cs.visa.itinerary) miss.push('Itinerary');
     }
     if (STAGES.indexOf(to) >= STAGES.indexOf('Arrived')) {
-      if (!cs.arrival.at) miss.push('Actual arrival'); if (!cs.arrival.pickup) miss.push('Pickup done');
+      if (!cs.arrival.at) miss.push('Actual arrival');
     }
     if (to === 'Joined') {
       var a = cs.arrival;

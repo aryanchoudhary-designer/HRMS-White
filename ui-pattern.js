@@ -193,6 +193,24 @@
     b.classList.remove('sl-fit');
     b.style.gridTemplateRows = (tops.length > 1 ? 'repeat(' + (tops.length - 1) + ',max-content) ' : '') + 'minmax(max-content,1fr)';
   }
+  /* hiring progress and activity share one card on the right: a toggle on top, one view at a time */
+  var MG = { id: '', i: 0 };
+  function mergeAct(body, rid) {
+    if (MG.id !== rid) MG = { id: rid, i: 0 };
+    var act = body.querySelector(':scope > .sl-act'), jr = all(':scope > .rec-lc', body).find(function (c) { return c.querySelector('ol.jv'); }); if (!act || !jr) return;
+    var ch = act.querySelector(':scope > .sl-ch'), tl = [].slice.call(act.children).filter(function (k) { return k !== ch; }), lh = jr.querySelector('.rec-lh'), step = lh && lh.querySelector('em');
+    var pj = el('div', 'sl-mgp sl-ct'), pa = el('div', 'sl-mgp sl-ct');
+    if (lh) lh.remove();
+    [].slice.call(jr.children).forEach(function (k) { if (k.matches('section')) [].slice.call(k.childNodes).forEach(function (n) { pj.appendChild(n); }); else pj.appendChild(k); });
+    tl.forEach(function (k) { pa.appendChild(k); });
+    var n = act.querySelectorAll('.sl-tl-i, .hx-li, li').length;
+    ch.innerHTML = '<div class="hx-tabs sl-mgt" role="tablist"><button type="button" class="hx-tab" role="tab">Hiring progress</button><button type="button" class="hx-tab" role="tab">Activity</button></div>'; if (step) { step.className = 'sl-mgs'; ch.appendChild(step); }
+    act.appendChild(pj); act.appendChild(pa); act.classList.add('sl-mg'); jr.remove();
+    var bs = all('.sl-mgt button', ch);
+    function show(i) { MG.i = i; bs.forEach(function (b, k) { b.classList.toggle('on', k === i); b.setAttribute('aria-selected', k === i); }); pj.hidden = i !== 0; pa.hidden = i !== 1; if (i === 0) { var o = pj.querySelector('ol.jv'), l = o && o.querySelector('li.cur'); if (l) o.scrollTop = Math.max(0, l.offsetTop - o.offsetTop - 34); } }
+    bs.forEach(function (b, k) { b.onclick = function (e) { e.stopPropagation(); show(k); }; });
+    show(MG.i);
+  }
   /* sections of one record in one card: a toggle on top, one section at a time */
   var TGL = {};
   function toggleCard(l, cls) {
@@ -249,6 +267,7 @@
       function cardOf(s, cls) { var c = el('section', 'sl-card ' + cls), h = el('div', 'sl-ch'); if (s.head.matches('.hx-row')) while (s.head.firstChild) h.appendChild(s.head.firstChild); else h.appendChild(s.head); c.appendChild(h); var t; if (s.name === 'History') { h.innerHTML = '<h3>Activity</h3>'; t = timeline(s.items[0] || el('div')); } else { t = el('div', 'sl-ct'); s.items.forEach(function (i) { t.appendChild(i); }); } c.appendChild(t); return c; }
       if (act) body.appendChild(cardOf(act, 'sl-act')); else main.classList.add('full');
       if (low) [].slice.call(low.children).forEach(function (c) { c.className = 'sl-card w2 rec-lc'; body.appendChild(c); });
+      mergeAct(body, ov.dataset.rec || title);
       if (secs.length === 1) body.appendChild(cardOf(secs[0], 'w6')); else if (secs.length) body.appendChild(toggleCard(secs.map(function (s) { var h = el('div'), t = s.head, r = []; if (t.matches('.hx-row')) r = [].slice.call(t.children).filter(function (c) { return !c.matches('.hx-sub'); }); s.items.forEach(function (x) { h.appendChild(x); }); return { name: s.name.replace(/\s*\(\d+\)$/, ''), box: h, right: r }; })));
     }
     all('.hx-kv', body).forEach(tiles);
@@ -318,7 +337,7 @@
   window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && PK) { e.stopImmediatePropagation(); closePk(); } }, true);
   /* interview panel uses the same people field */
   function dressPanel(f) {
-    if (f.dataset.pp) return; var ins = all('input[data-panel]', f); if (!ins.length) return; f.dataset.pp = '1'; var err = f.querySelector('.hx-err'), lb = f.querySelector(':scope > label'), name = txt(lb).replace(/\s*\*$/, '*'), box = el('div'); ins[0].closest('.hx-list').classList.add('sl-hide'); if (lb) lb.remove(); all(':scope > .hx-help', f).forEach(function (h) { h.remove(); }); f.insertBefore(box, f.firstChild); f.classList.add('sl-ppl');
+    if (f.dataset.pp) return; var ins = all('input[data-panel]', f); if (!ins.length) return; f.dataset.pp = '1'; var err = f.querySelector('.hx-err'), lb = f.querySelector(':scope > label') || f.querySelector('.hx-flw > label'), name = txt(lb).replace(/\s*\*$/, '*'), box = el('div'); ins[0].closest('.hx-list').classList.add('sl-hide'); if (lb) lb.remove(); all(':scope > .hx-help', f).forEach(function (h) { h.remove(); }); f.insertBefore(box, f.firstChild); f.classList.add('sl-ppl');
     function per(v) { var m = v.match(/^(.*?)\s*\((.*)\)$/); return { id: v, name: m ? m[1] : v, sub: m ? m[2] : '', tag: m ? m[2] : '' }; }
     function draw() { box.innerHTML = window.SLPeople.field(name, ins.filter(function (i) { return i.checked; }).map(function (i) { return per(i.value); }), 'x', 'x'); }
     box.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; e.stopPropagation(); if (b.dataset.id) { ins.forEach(function (i) { if (i.value === b.dataset.id) i.checked = false; }); return draw(); } window.SLPeople.open({ title: 'Add interviewers', ph: 'Search interviewers', unit: 'Interviewers', picked: ins.filter(function (i) { return i.checked; }).map(function (i) { return i.value; }), people: ins.map(function (i) { return per(i.value); }), done: function (l) { ins.forEach(function (i) { i.checked = l.indexOf(i.value) >= 0; }); if (err) err.textContent = ''; draw(); } }); });
@@ -433,6 +452,7 @@
       all('.hx-table').forEach(dressTable);
       all('.hx-menu').forEach(dressMenu);
       all('.hx-overlay .hx-field:not(.hx-fl), .hx-modal .hx-field:not(.hx-fl)').forEach(dressMulti); if (MS && !document.contains(MS.w)) closeMs();
+      all('.hx-overlay .hx-field.hx-fl').forEach(function (f) { if (f.querySelector('[data-panel]')) dressPanel(f); });
       all('.hx-modal-wrap').forEach(dressConfirm);
       dressRepeats(); dressDates(); oneWord();
       if (CAL && !document.contains(CAL.i)) closeCal();
@@ -450,4 +470,63 @@
   var mo = new MutationObserver(safe);
   mo.observe(document.body, { childList: true, subtree: true });
   safe();
+})();
+
+/* Client feedback: names shown in the compiled app, and the leave types offered for new leave.
+   Only visible words change: routes, data and the sidebar order stay as they are. */
+(function () {
+  'use strict';
+  var LOAN = /^(loans?\s*(and|&)\s*benefits?)$/i, TICKET = /^tickets?$/i, NAVSEL = 'nav, aside, header, h1, h2, h3, [role="navigation"], [role="menuitem"], [role="tab"], [class*="side"], [class*="Side"], [class*="nav"], [class*="Nav"], [class*="dock"], [class*="Dock"], [class*="bread"], [class*="Bread"], [class*="title"], [class*="Title"], [class*="head"], [class*="Head"]';
+  var LEAVE_OK = ['local leave', 'annual leave'];
+  function skip(el) { return !el || el.closest('script, style, textarea, input, select, option, table, form, [contenteditable], .hx-modal, .hx-drawer-b'); }
+  function nameFor(t, el) {
+    var s = t.trim(); if (!s) return null;
+    if (LOAN.test(s)) return 'Loan & Advance';
+    if (TICKET.test(s) && el.closest(NAVSEL) && !el.closest('.hx-sec-b, .hx-kc, .hx-kcard')) return 'Ticket Reservation';
+    return null;
+  }
+  function relabel(root) {
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, todo = [];
+    while ((n = w.nextNode())) { var el = n.parentElement; if (skip(el)) continue; var to = nameFor(n.nodeValue, el); if (to) todo.push([n, to]); }
+    todo.forEach(function (x) { x[0].nodeValue = x[0].nodeValue.replace(x[0].nodeValue.trim(), x[1]); });
+    [].forEach.call(root.querySelectorAll ? root.querySelectorAll('[title], [aria-label]') : [], function (el) {
+      ['title', 'aria-label'].forEach(function (a) { var v = el.getAttribute(a); if (!v) return; var s = v.trim(); if (LOAN.test(s)) el.setAttribute(a, 'Loan & Advance'); else if (TICKET.test(s) && el.closest(NAVSEL)) el.setAttribute(a, 'Ticket Reservation'); });
+    });
+    var t = document.title; if (/loans?\s*(and|&)\s*benefits?/i.test(t)) document.title = t.replace(/loans?\s*(and|&)\s*benefits?/ig, 'Loan & Advance');
+  }
+  /* leave type: only Local Leave and Annual Leave can be picked; an older record keeps the type it already has */
+  function isLeaveLabel(s) { return /leave\s*type/i.test(String(s || '')); }
+  function labelOf(el) {
+    if (!el) return ''; var id = el.id, l = id && document.querySelector('label[for="' + id + '"]'); if (l) return l.textContent;
+    var lb = el.getAttribute && (el.getAttribute('aria-label') || ''); if (lb) return lb;
+    var by = el.getAttribute && el.getAttribute('aria-labelledby'); if (by) return by.split(/\s+/).map(function (x) { var e = document.getElementById(x); return e ? e.textContent : ''; }).join(' ');
+    var f = el.closest && el.closest('label, .MuiFormControl-root, [class*="field"], [class*="Field"], [class*="form-group"], [class*="FormGroup"], [class*="control"]'); return f ? (f.querySelector('label, legend, [class*="label"], [class*="Label"]') || f).textContent : '';
+  }
+  function ok(txt) { return LEAVE_OK.indexOf(String(txt || '').trim().toLowerCase()) >= 0; }
+  function leaveSelects(root) {
+    [].forEach.call(root.querySelectorAll ? root.querySelectorAll('select') : [], function (s) {
+      if (s.closest('.hx') || !isLeaveLabel(labelOf(s))) return;
+      [].forEach.call(s.options, function (o) { if (!o.value || ok(o.textContent)) return; var keep = o.selected; o.hidden = !keep; o.disabled = !keep; });
+      s.dataset.leaveSeen = '1';
+    });
+  }
+  /* custom dropdowns: the list that opens after a click on a Leave type field */
+  var LAST = '';
+  document.addEventListener('mousedown', function (e) { var t = e.target; LAST = t && !t.closest('[role="listbox"], [role="option"]') ? labelOf(t.closest('[role="combobox"], [aria-haspopup], button, input, div') || t) : LAST; }, true);
+  document.addEventListener('focusin', function (e) { var t = e.target; if (t && t.matches && t.matches('[role="combobox"], input, button')) LAST = labelOf(t); }, true);
+  function leaveLists() {
+    if (!isLeaveLabel(LAST)) return;
+    [].forEach.call(document.querySelectorAll('[role="listbox"]'), function (lb) {
+      if (lb.closest('.hx')) return; var opts = lb.querySelectorAll('[role="option"]'); if (!opts.length || ![].some.call(opts, function (o) { return ok(o.textContent); })) return;
+      [].forEach.call(opts, function (o) { var sel = o.getAttribute('aria-selected') === 'true'; o.style.display = ok(o.textContent) || sel ? '' : 'none'; });
+    });
+  }
+  var busy = false;
+  function pass(nodes) {
+    if (busy) return; busy = true;
+    try { (nodes || [document.body]).forEach(function (r) { if (r.nodeType === 1) { relabel(r); leaveSelects(r); } else if (r.nodeType === 3 && r.parentElement && !skip(r.parentElement)) { var to = nameFor(r.nodeValue, r.parentElement); if (to) r.nodeValue = r.nodeValue.replace(r.nodeValue.trim(), to); } }); leaveLists(); }
+    catch (e) { console.error('[Names]', e); } finally { busy = false; }
+  }
+  new MutationObserver(function (l) { var n = []; l.forEach(function (x) { if (x.type === 'characterData') n.push(x.target); else [].forEach.call(x.addedNodes, function (a) { n.push(a); }); }); if (n.length) pass(n); }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  pass();
 })();

@@ -1,0 +1,649 @@
+/* Decision and offer forms, all in one pattern: the candidate on top with where they are moving to,
+   the app's own fields, Cancel and Submit at the bottom. Submit is enabled only when the form is ready,
+   and nothing is saved until it is pressed.
+   - Send for approval / Approval checklist: one card per approver with Approve (Reject in the checklist) and Change
+   - Approval -> Offer: the approvers still pending, then the offer details
+   - Offer -> Selected: the accepted offer
+   - Stop: rejected or backed off, with the reason
+   It takes over from the card view in hx-ux2.js (4c) and the drop forms in hx-rec.js, and leaves both files as they are. */
+(function () {
+  'use strict';
+  var K = window.__HXK; if (!K) { console.error('[Decision forms] core not loaded'); return; }
+  var esc = K.esc;
+  function q(r, s) { return r ? r.querySelector(s) : null; }
+  function qa(r, s) { return r ? [].slice.call(r.querySelectorAll(s)) : []; }
+  function txt(n) { return (n && n.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function ini(n) { return esc(String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').slice(0, 2).toUpperCase()); }
+  function today() { return K.iso(K.today()); }
+  function chip(st) { return '<span class="hx-chip ' + (st === 'Approved' ? 'c-green' : st === 'Rejected' ? 'c-red' : 'c-amber') + '">' + esc(st) + '</span>'; }
+  function first(n) { return String(n || '').split(' ')[0]; }
+  function short(n) { return String(n || '').replace(/\s*\(.*$/, ''); }
+  var ROLE = { HR: 'Human Resources', 'Tech panel': 'Technical panel', Mgmt: 'Management' };
+  function role(y) { var m = /\(([^)]+)\)/.exec(y.by || ''); return m ? ROLE[m[1]] || m[1] : y.step || ''; }
+  function stOf(y) { return y.done ? 'Approved' : y.status === 'Rejected' ? 'Rejected' : 'Pending'; }
+  function me() { return (K.ME && K.ME.name) || 'HR'; }
+  function offOf(id) { return (K.DB.offers || []).find(function (x) { return x.cand === id; }); }
+  function mkOff(c) {
+    var o = offOf(c.id); if (o) return o;
+    o = { cand: c.id, chain: [['HR review', 'Sanya Patel (HR)'], ['Technical panel', 'Neha Gupta (Tech panel)'], ['Final management', 'Abhinav Sir (Mgmt)']].map(function (x) { return { step: x[0], by: x[1], done: false, comment: '' }; }), salary: '', issued: '', notes: '', status: '', approvalFile: '' };
+    (K.DB.offers = K.DB.offers || []).push(o); return o;
+  }
+  function head(c, to) { var v = K.vac(c.vacancy) || {}; return '<div class="ap-who"><div><b>' + esc(K.cname(c)) + '</b><span>' + esc(c.id + ' · ' + (v.name || 'Unlinked')) + '</span></div><div class="ap-to"><span>Moving to</span><b>' + esc(to) + '</b></div></div>'; }
+  function setBtn(md, ok, why) { var b = q(md, '.hx-mf [data-act="mok"]'); if (b) { b.textContent = 'Submit'; b.disabled = !ok; b.title = ok ? '' : why || ''; } }
+
+  /* ---------- approver cards: Approve / Reject / Change, date and remarks ---------- */
+  function Cards(box, R, opt) {
+    var day = today();
+    function can(n) { return n === 0 || R[n - 1].st === 'Approved'; }
+    function card(r, n) {
+      var done = r.st !== 'Pending', ok = can(n), wait = !done && !ok ? 'Waiting for ' + first(R[n - 1].who) : '';
+      var act = done ? (r.fixed ? '' : '<button type="button" class="hx-btn sm" data-apx="chg" data-n="' + n + '">Change</button>')
+        : '<button type="button" class="hx-btn sm pri" data-apx="ok" data-n="' + n + '"' + (ok ? '' : ' disabled title="' + esc(wait) + '"') + '>Approve</button>' + (opt.reject ? '<button type="button" class="hx-btn sm danger" data-apx="no" data-n="' + n + '"' + (ok ? '' : ' disabled') + '>Reject</button>' : '');
+      return '<div class="ux2-ap apx-c' + (r.st === 'Approved' ? ' ok' : r.st === 'Rejected' ? ' no' : '') + (wait ? ' lock' : '') + '" data-n="' + n + '">' +
+        '<div class="ux2-ap-h"><span class="ux2-ap-k">' + (n + 1) + '</span><em>' + ini(r.who) + '</em><span><b>' + esc(r.who) + '</b><small>' + esc(wait || r.role) + '</small></span>' + chip(r.st) + (act ? '<div class="apx-act">' + act + '</div>' : '') + '</div>' +
+        (r.fixed ? '' : '<div class="ux2-ap-g">' + K.field(r.st === 'Rejected' ? 'Rejection date' : 'Approval date', K.inp('apxd_' + n, done ? r.d : '', 'date', 'max="' + day + '"' + (done ? '' : ' disabled')), done) +
+        K.field(r.st === 'Rejected' ? 'Reason' : 'Remarks', K.inp('apxr_' + n, r.rm), r.st === 'Rejected') + '</div>') + '</div>';
+    }
+    function draw() { var y = box.scrollTop; box.innerHTML = R.map(card).join(''); K.enhance(box.closest('.hx-modal') || box); box.scrollTop = y; opt.change(); }
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-apx]'); if (!b || b.disabled) return; e.stopPropagation();
+      var n = +b.dataset.n, r = R[n], k = b.dataset.apx;
+      if (k === 'ok' || k === 'no') { r.st = k === 'ok' ? 'Approved' : 'Rejected'; r.d = r.d || (r.o.st === r.st && r.o.d) || day; }
+      else { r.st = 'Pending'; r.d = ''; for (var i = n + 1; i < R.length; i++) { if (!R[i].fixed) { R[i].st = 'Pending'; R[i].d = ''; } } }
+      draw();
+    });
+    function typed(e) { var x = /^apx([dr])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][x[1] === 'd' ? 'd' : 'rm'] = e.target.value; opt.change(); }
+    box.addEventListener('input', typed); box.addEventListener('change', typed);
+    return {
+      draw: draw,
+      dirty: function () { return R.some(function (r) { return r.st !== r.o.st || r.rm.trim() !== r.o.rm.trim() || (r.st !== 'Pending' && r.d !== r.o.d); }); },
+      error: function () {
+        var err = '';
+        R.forEach(function (r, n) {
+          if (err || r.fixed) return;
+          if (r.st !== 'Pending' && !r.d) err = 'Enter the date for ' + r.who + '.';
+          else if (r.d > day) err = 'A date cannot be in the future (' + r.who + ').';
+          else if (r.st === 'Rejected' && !r.rm.trim()) err = 'Write the reason for the rejection by ' + r.who + '.';
+          else if (r.st !== 'Pending' && n && R[n - 1].st !== 'Approved') err = r.who + ' can act only after ' + R[n - 1].who + ' has approved.';
+        });
+        return err;
+      }
+    };
+  }
+  /* write the cards back to the offer, with history */
+  function apply(o, c, R) {
+    var day = today(), n0 = 0;
+    R.forEach(function (r, n) {
+      var y = o.chain[n]; if (!y || r.fixed) return;
+      if (r.st === r.o.st && r.rm.trim() === r.o.rm.trim() && r.d === r.o.d) return;
+      y.done = r.st === 'Approved'; y.status = r.st; y.at = r.st === 'Pending' ? '' : r.d; y.comment = r.rm.trim(); y.setBy = me(); n0++;
+      (o.apHist = o.apHist || []).push({ at: new Date().toISOString(), by: me(), text: (y.step || 'Approval') + ': ' + r.st + (y.comment ? ' (' + y.comment + ')' : '') });
+      if (r.st !== r.o.st) (c.history = c.history || []).push({ date: r.d || day, text: (y.step || 'Approval') + (r.st === 'Pending' ? ' approval undone' : ' ' + r.st.toLowerCase()) + (r.st === 'Rejected' && y.comment ? ': ' + y.comment : '') });
+    });
+    return n0;
+  }
+  function rowsOf(o) { return o.chain.map(function (y) { var st = stOf(y), d = st !== 'Pending' ? String(y.at || '').slice(0, 10) : ''; return { who: short(y.by), role: role(y), o: { st: st, d: d, rm: y.comment || '' }, st: st, d: d, rm: y.comment || '' }; }); }
+
+  /* ---------- 1. Send for approval and the Approval checklist (drawn by hx-rec.js, turned into the form here) ---------- */
+  function build(md) {
+    var m = q(md, '.hx-modal.ap-m'), t = m && q(m, '.ap-t'); if (!t || m.dataset.apx) return;
+    m.dataset.apx = '1'; m.dataset.ux2 = '1'; /* the older card view in hx-ux2.js skips this form */
+    var send = /Send for approval/.test(txt(q(m, '.hx-mh'))), track = !send && !!q(t, 'select');
+    var cid = (/^(CAN-\d+)/.exec(txt(q(m, '.ap-who span'))) || [])[1], o0 = cid && offOf(cid), ch = o0 ? o0.chain : [];
+    var R = qa(t, 'tbody tr').map(function (r, n) {
+      var td = qa(r, 'td'), s = q(td[2], 'select'), st = s ? s.value : txt(td[2]), y = ch[n] || {}, rmIn = q(td[4], 'input');
+      st = st === 'Approved' || st === 'Rejected' ? st : 'Pending';
+      var rm = rmIn ? rmIn.value : (txt(td[4]) === '-' ? '' : txt(td[4])), d = st !== 'Pending' ? String(y.at || '').slice(0, 10) : '';
+      return { who: txt(td[0]), role: txt(td[1]), o: { st: st, d: d, rm: rm }, st: st, d: d, rm: rm };
+    });
+    if (!R.length) return;
+    var sum = q(m, '#ap-sum'); if (sum) sum.remove();
+    var help = qa(m, 'p.hx-help')[0];
+    if (help) help.textContent = send ? 'They approve one after another. When all of them have approved, Submit moves the candidate to Approval. Until then the candidate stays in Send for approval.' : 'They approve one after another. Use Approve on each person with the date, or Change to undo it. Nothing is saved until you press Submit.';
+    var box = document.createElement('div'); box.className = 'ux2-apl apx-l';
+    var tw = q(m, '.ap-tw'); tw.after(box); tw.hidden = true;
+    var all = function () { return R.every(function (r) { return r.st === 'Approved'; }); };
+    var C = Cards(box, R, { reject: track, change: function () { if (!C) return; if (send) setBtn(md, all(), 'Every approver must approve first'); else setBtn(md, C.dirty(), 'Approve or change someone first'); } });
+    var ok0 = K.UI.mok;
+    K.UI.mok = function () {
+      K.clearErr(md); var err = C.error(); if (err) { K.setErr(md, 'ap', err); return false; }
+      if (send && !all()) { K.setErr(md, 'ap', 'Every approver must approve before the candidate moves to Approval.'); return false; }
+      if (!send && !C.dirty()) return false;
+      if (track) R.forEach(function (r, n) { var s = q(t, '[name="aps_' + n + '"]'), i = q(t, '[name="apr_' + n + '"]'); if (s) s.value = r.st; if (i) i.value = r.rm.trim(); });
+      var res = ok0 && ok0.apply(this, arguments); if (res === false) return res;
+      var o = cid && offOf(cid), c = cid && K.cand(cid), fix = false;
+      if (o && c) {
+        if (track) R.forEach(function (r, n) { var y = o.chain[n]; if (y && r.st !== 'Pending' && y.at !== r.d) { y.at = r.d; fix = true; } });
+        else fix = apply(o, c, R) > 0;
+      }
+      if (fix) { K.save(); setTimeout(function () { K.render(); }, 0); }
+      return res;
+    };
+    C.draw();
+  }
+  new MutationObserver(function () { if (K.MD) try { build(K.MD); } catch (e) { console.error('[Decision forms]', e); } }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- the forms for a card dropped on Offer, Selected or Stop ---------- */
+  function form(title, c, to, help, body, ready, save) {
+    K.modal(title, head(c, to) + (help ? '<p class="hx-help">' + help + '</p>' : '') + body + '<span class="hx-err" data-err="apx"></span>', '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Submit</button>');
+    var md = K.MD, m = q(md, '.hx-modal'); m.classList.add('apx-m'); m.dataset.ux2 = '1';
+    function chk() { var r = ready(md); setBtn(md, r === true, r); }
+    md.addEventListener('input', chk); md.addEventListener('change', function () { setTimeout(chk, 0); });
+    K.UI.mok = function () { K.clearErr(md); var r = ready(md); if (r !== true) { K.setErr(md, 'apx', r); return false; } return save(md); };
+    K.enhance(m); chk();
+    return md;
+  }
+  function val(md, n) { var e = q(md, '[name="' + n + '"]'); return e ? String(e.value || '').trim() : ''; }
+
+  function toOffer(c) {
+    var o = mkOff(c), pend = o.chain.filter(function (y) { return !y.done; }).length;
+    if (pend) return K.toast(pend + (pend === 1 ? ' approval is' : ' approvals are') + ' still pending. Finish them in the approval checklist first.', true);
+    var sal = o.salary || c.offSal || c.expSal || '';
+    var body = '<div class="hx-grid2">' + K.field('Salary offered (USD)', K.inp('apxSal', sal, 'number', 'min="1"'), true) + K.field('Offer issued date', K.inp('apxIss', o.issued, 'date', 'max="' + today() + '"')) + '</div>' +
+      K.field('Signed approval', K.fileInp ? K.fileInp('apxFile', o.approvalFile) : K.inp('apxFile', o.approvalFile)) + K.field('Negotiation notes', K.ta('apxNotes', o.notes));
+    form('Move to Offer', c, 'Offer', 'All approvers have approved. Fill in the offer. The candidate\'s answer is recorded when you move them to Selected.', body,
+      function (md) {
+        if (!(+val(md, 'apxSal') > 0)) return 'Enter the salary offered';
+        if (val(md, 'apxIss') > today()) return 'The issued date cannot be in the future';
+        return true;
+      },
+      function (md) {
+        var iss = val(md, 'apxIss');
+        Object.assign(o, { inOffer: true, salary: val(md, 'apxSal'), issued: iss, status: iss ? (o.status && o.status !== 'Accepted' ? o.status : 'Issued') : '', notes: val(md, 'apxNotes'), approvalFile: val(md, 'apxFile') || o.approvalFile });
+        c.offSal = o.salary; (c.history = c.history || []).push({ date: today(), text: 'Moved to Offer' + (iss ? ', offer issued' : '') });
+        K.audit && K.audit('Moved to Offer: ' + c.id); K.save(); setTimeout(function () { K.render(); }, 0); K.toast(K.cname(c) + ' moved to Offer');
+      });
+  }
+
+  function toSelected(c) {
+    var o = mkOff(c);
+    if (o.chain.some(function (y) { return !y.done; })) return K.toast('Approvals are still pending', true);
+    var body = '<div class="hx-grid2">' + K.field('Offer status', K.sel('apxSt', ['Issued', 'Negotiating', 'Accepted', 'Declined'], o.status || '', 'Not issued'), true) + K.field('Salary offered (USD)', K.inp('apxSal', o.salary || c.offSal || '', 'number', 'min="1"'), true) + '</div>' +
+      '<div class="hx-grid2">' + K.field('Offer issued date', K.inp('apxIss', o.issued || '', 'date', 'max="' + today() + '"'), true) + K.field('Offer accepted date', K.inp('apxAcc', o.accepted || today(), 'date', 'max="' + today() + '"'), true) + '</div>' + K.field('Notes', K.ta('apxNotes', o.notes));
+    form('Move to Selected', c, 'Selected', 'Only an accepted offer can be selected. Onboarding starts after this.', body,
+      function (md) {
+        if (val(md, 'apxSt') !== 'Accepted') return 'Set the offer status to Accepted';
+        if (!(+val(md, 'apxSal') > 0)) return 'Enter the salary offered';
+        if (!val(md, 'apxIss')) return 'Enter the offer issued date';
+        if (!val(md, 'apxAcc')) return 'Enter the date the offer was accepted';
+        if (val(md, 'apxAcc') < val(md, 'apxIss')) return 'The offer cannot be accepted before it was issued';
+        if (val(md, 'apxAcc') > today() || val(md, 'apxIss') > today()) return 'Dates cannot be in the future';
+        return true;
+      },
+      function (md) {
+        Object.assign(o, { status: 'Accepted', salary: val(md, 'apxSal'), issued: val(md, 'apxIss'), accepted: val(md, 'apxAcc'), notes: val(md, 'apxNotes') });
+        c.offSal = o.salary; (c.history = c.history || []).push({ date: o.accepted, text: 'Offer accepted' });
+        K.save(); setTimeout(function () { K.selectFlow(c); }, 0);
+      });
+  }
+
+  function toStop(c) {
+    var body = '<div class="hx-grid2">' + K.field('Status', K.sel('apxSt', ['Rejected', 'Backed off'], '', 'Select'), true) + K.field('Date', K.inp('apxDt', today(), 'date', 'max="' + today() + '"'), true) + '</div>' + K.field('Reason', K.ta('apxRs', ''), true);
+    form('Stop this candidate', c, 'Stopped', 'The candidate leaves the board. You can reopen them later from the candidate page.', body,
+      function (md) { if (!val(md, 'apxSt')) return 'Choose the status'; if (!val(md, 'apxDt')) return 'Enter the date'; if (val(md, 'apxDt') > today()) return 'The date cannot be in the future'; if (!val(md, 'apxRs')) return 'Write the reason'; return true; },
+      function (md) {
+        var st = val(md, 'apxSt'); c.status = st; c.reason = val(md, 'apxRs'); c.statusDate = val(md, 'apxDt');
+        (c.history = c.history || []).push({ date: c.statusDate, text: 'Status → ' + st + ': ' + c.reason });
+        K.audit && K.audit(c.id + ' ' + st + ' from Decision and offer'); K.save(); setTimeout(function () { K.render(); }, 0); K.toast(K.cname(c) + ' ' + st.toLowerCase());
+      });
+  }
+
+  /* a card dropped on Offer, Selected or Stop opens the form above; Send for approval stays with hx-rec.js */
+  var SK = { 'Send for approval': 'ready', 'Ready to send': 'ready', 'Approval': 'appr', 'Offer': 'offer', 'Selected': 'sel', 'Stopped': 'stop' };
+  var MOVES = { ready: ['appr', 'stop'], appr: ['offer', 'stop'], offer: ['sel', 'stop'], sel: [], stop: [] };
+  document.addEventListener('drop', function (e) {
+    var kb = e.target.closest && e.target.closest('.ux-okb'); if (!kb) return;
+    var col = e.target.closest('.hx-kc'), to = col && SK[col.dataset.stage], card = q(kb, '.ux-ocard.dragging');
+    var id = card ? card.dataset.id : (function () { try { return e.dataTransfer.getData('text/plain'); } catch (x) { return ''; } })();
+    if (!card && id) card = q(kb, '.ux-ocard[data-id="' + id + '"]');
+    var from = card && SK[(card.closest('.hx-kc') || {}).dataset && card.closest('.hx-kc').dataset.stage];
+    if (!to || !from || to === from || MOVES[from].indexOf(to) < 0 || to === 'appr') return;
+    var c = K.cand(id); if (!c) return;
+    e.preventDefault(); e.stopPropagation();
+    setTimeout(function () { try { (to === 'offer' ? toOffer : to === 'sel' ? toSelected : toStop)(c); } catch (x) { console.error('[Decision forms]', x); } }, 0);
+  }, true);
+  function inOffer(o) { return !!(o && (o.inOffer || o.status || o.issued)); }
+  function allOk(o) { return !!(o && o.chain.length && o.chain.every(function (y) { return y.done; })); }
+  function fixBoard(kb) {
+    if (kb.dataset.apx) return; kb.dataset.apx = '1';
+    var col = function (st) { return q(kb, '.hx-kc[data-stage="' + st + '"]'); }, ready = col('Send for approval') || col('Ready to send'), appr = col('Approval'), offer = col('Offer');
+    function put(card, to) {
+      if (!to) return; var from = card.closest('.hx-kc'), b = q(to, '.hx-kc-b');
+      card.remove(); if (b) { var e = q(b, '.hx-kc-empty'); if (e) e.remove(); b.appendChild(card); }
+      [[from, -1], [to, 1]].forEach(function (x) { var n = q(x[0], '.hx-kh-n'); if (n) n.textContent = Math.max(0, (+n.textContent || 0) + x[1]); var bb = q(x[0], '.hx-kc-b'); if (bb && !q(bb, '.ux-ocard') && !q(bb, '.hx-kc-empty')) bb.insertAdjacentHTML('beforeend', '<p class="hx-kc-empty">No candidates</p>'); });
+    }
+    if (appr) qa(appr, '.ux-ocard').forEach(function (c) { if (!allOk(offOf(c.dataset.id))) put(c, ready); });
+    if (offer) qa(offer, '.ux-ocard').forEach(function (c) { var o = offOf(c.dataset.id); if (allOk(o) && !inOffer(o)) { put(c, appr); var t = qa(c, '.hx-kt').pop(); if (t) { t.textContent = 'All approved, move to Offer'; t.title = t.textContent; } } });
+  }
+  new MutationObserver(function () { var kb = document.querySelector('.ux-okb:not([data-apx])'); if (kb) try { fixBoard(kb); } catch (e) { console.error('[Decision forms] board', e); } }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- three-dot menus show on hover, at the top right of the card next to the rating ---------- */
+  var DOTS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  function offerDots(kb) { qa(kb, '.ux-ocard').forEach(function (c) { var m = q(c, '.ux-kf .ux-kf-m'), top = q(c, '.hx-kcard-top'); if (m && top) { m.classList.add('apx-km'); top.appendChild(m); } }); }
+  /* onboarding: what can be done next, by stage */
+  function caseOf(id) { return (K.DB.cases || []).find(function (x) { return x.id === id; }); }
+  function caseItems(cs) {
+    var open = function (tab) { return function () { if (tab && K.ACTIONS.cardTab) K.ACTIONS.cardTab({ dataset: { id: cs.id, v: tab } }, { stopPropagation: function () {} }); else K.ACTIONS.caseOpen({ dataset: { id: cs.id } }); }; };
+    var l = [{ label: 'View case', fn: open() }];
+    if (cs.exception) return l;
+    var S = K.STAGES || [], nx = S[S.indexOf(cs.stage) + 1];
+    if (nx) l.push({ label: nx === 'Joined' ? 'Confirm joined' : 'Move to ' + nx, fn: function () { K.moveCase(cs, nx); } });
+    if (cs.stage !== 'Joined' && K.caseCand && K.caseCand(cs)) l.push({ label: 'Remove candidate', danger: true, fn: function () { toRemove(cs); } });
+    return l;
+  }
+  /* remove a candidate from onboarding: back to interviews, or rejected */
+  function toRemove(cs) {
+    var c = K.caseCand(cs), day = today(); if (!c) return;
+    var body = K.field('What happens to the candidate', K.sel('apxRm', [['int', 'Send back to interviews'], ['rej', 'Reject the candidate']], '', 'Select'), true) +
+      '<p class="hx-help apx-rmh" hidden></p><div class="hx-grid2">' + K.field('Date', K.inp('apxRmD', day, 'date', 'max="' + day + '"'), true) + '<div></div></div>' + K.field('Reason', K.ta('apxRmR', ''), true);
+    var md = form('Remove candidate', c, 'Removed', 'The card leaves the Onboarding board and the case is kept in Exceptions with its files and costs.', body,
+      function (md) { var h = q(md, '.apx-rmh'), v = val(md, 'apxRm'); if (h) { h.hidden = !v; h.textContent = v === 'int' ? 'The selection, approvals and offer are cleared. The candidate goes back to Recruitment, where you can schedule another interview.' : v === 'rej' ? 'The candidate is marked Rejected and moves to Stopped in Decision and offer.' : ''; }
+        if (!v) return 'Choose what happens to the candidate'; if (!val(md, 'apxRmD')) return 'Enter the date'; if (val(md, 'apxRmD') > day) return 'The date cannot be in the future'; if (!val(md, 'apxRmR')) return 'Write the reason'; return true; },
+      function (md) {
+        var v = val(md, 'apxRm'), d = val(md, 'apxRmD'), r = val(md, 'apxRmR'), back = v === 'int';
+        cs.exception = 'Cancelled'; (cs.excLog = cs.excLog || []).push({ date: d, text: 'Candidate removed from ' + cs.stage + (back ? ', sent back to interviews' : ', rejected') + ': ' + r }); (cs.history = cs.history || []).push({ date: d, text: 'Candidate removed: ' + r });
+        c.history = c.history || [];
+        if (back) {
+          var o = offOf(c.id);
+          if (o) { o.chain.forEach(function (y) { y.done = false; y.status = 'Pending'; y.at = ''; }); Object.assign(o, { salary: '', issued: '', status: '', accepted: '', inOffer: false }); (o.apHist = o.apHist || []).push({ at: new Date().toISOString(), by: me(), text: 'Approvals cleared, candidate sent back to interviews' }); }
+          c.intDone = false; c.status = 'Shortlisted'; c.reason = ''; c.statusDate = d; c.history.push({ date: d, text: 'Removed from onboarding, sent back to interviews: ' + r });
+        } else { c.status = 'Rejected'; c.reason = r; c.statusDate = d; c.history.push({ date: d, text: 'Status → Rejected: ' + r + ' (removed from onboarding)' }); }
+        var vv = K.vac(c.vacancy); if (vv && vv.id && K.refreshVacancy) try { K.refreshVacancy(vv); } catch (e) {}
+        K.audit && K.audit('Case ' + cs.id + ': candidate removed (' + (back ? 'back to interviews' : 'rejected') + ')'); K.save(); setTimeout(function () { K.render(); }, 0);
+        K.toast(K.cname(c) + (back ? ' sent back to interviews' : ' rejected'));
+      });
+    return md;
+  }
+  function toExc(cs) {
+    var c = K.caseCand ? K.caseCand(cs) : null, day = today();
+    var who = '<div class="ap-who"><div><b>' + esc(c ? K.cname(c) : cs.id) + '</b><span>' + esc(cs.id + ' · ' + cs.stage) + '</span></div><div class="ap-to"><span>Moving to</span><b>Exceptions</b></div></div>';
+    K.modal('Move to Exceptions', who + '<p class="hx-help">The card leaves the board. Costs and refunds can be recorded in Exceptions, and the case can be reopened later.</p><div class="hx-grid2">' + K.field('Reason type', K.sel('apxEx', ['Declined', 'No-show', 'Cancelled'], '', 'Select'), true) + K.field('Date', K.inp('apxExD', day, 'date', 'max="' + day + '"'), true) + '</div>' + K.field('Note', K.ta('apxExN', '')) + '<span class="hx-err" data-err="apx"></span>', '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Submit</button>');
+    var md = K.MD, m = q(md, '.hx-modal'); m.classList.add('apx-m');
+    function chk() { setBtn(md, !!val(md, 'apxEx') && !!val(md, 'apxExD'), 'Choose the reason type'); }
+    md.addEventListener('change', function () { setTimeout(chk, 0); }); md.addEventListener('input', chk);
+    K.UI.mok = function () {
+      var to = val(md, 'apxEx'), d = val(md, 'apxExD') || day, n = val(md, 'apxExN'); if (!to) return false;
+      cs.exception = to; (cs.excLog = cs.excLog || []).push({ date: d, text: 'Marked ' + to + ' from ' + cs.stage + (n ? ': ' + n : '') }); (cs.history = cs.history || []).push({ date: d, text: 'Exception: ' + to + (n ? ' (' + n + ')' : '') });
+      if (c && to === 'Declined' && c.status === 'Selected') { c.status = 'Backed off'; c.reason = 'Declined during onboarding'; c.statusDate = d; (c.history = c.history || []).push({ date: d, text: 'Backed off during onboarding' }); }
+      K.audit && K.audit('Case ' + cs.id + ' marked ' + to); K.save(); setTimeout(function () { K.render(); }, 0); K.toast(cs.id + ' moved to Exceptions');
+    };
+    K.enhance(m); chk();
+  }
+  function caseDots(root) {
+    qa(root, '.hx-kb:not(.ux-okb) .hx-kcard[data-case]').forEach(function (card) {
+      var top = q(card, '.hx-kcard-top'); if (!top || q(top, '.apx-km')) return;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'apx-km'; b.setAttribute('aria-label', 'Actions'); b.innerHTML = DOTS;
+      b.addEventListener('click', function (e) { e.stopPropagation(); e.preventDefault(); var cs = caseOf(card.dataset.case); if (cs) K.menu(b, caseItems(cs)); });
+      b.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      b.setAttribute('draggable', 'false'); top.appendChild(b);
+    });
+  }
+  new MutationObserver(function () { try { var kb = document.querySelector('.ux-okb'); if (kb) offerDots(kb); if (K.ROOT) caseDots(K.ROOT); } catch (e) { console.error('[Decision forms] menus', e); } }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- Decision and offer card menu: only what fits the stage ---------- */
+  function kv(rows) { return '<div class="hx-kv ii-kv">' + rows.map(function (r) { return '<div><span>' + esc(r[0]) + '</span><b>' + esc(r[1] || '-') + '</b></div>'; }).join('') + '</div>'; }
+  function fd(d) { return d ? K.fmt(d) : ''; }
+  function offerInfo(c, final) {
+    var o = offOf(c.id) || { chain: [] }, v = K.vac(c.vacancy) || {}, ap = o.chain.filter(function (y) { return y.done; }).length;
+    var rows = [['Vacancy', v.name || 'Unlinked'], ['Department', v.dept], ['Salary offered', o.salary ? K.money(o.salary) : ''], ['Offer issued date', fd(o.issued)]];
+    rows = rows.concat(final ? [['Offer status', o.status || 'Accepted'], ['Offer accepted date', fd(o.accepted)], ['Signed approval', o.approvalFile], ['Notes', o.notes]] : [['Offer status', o.status || 'Not issued yet'], ['Approvals', ap + ' of ' + o.chain.length + ' approved'], ['Signed approval', o.approvalFile], ['Negotiation notes', o.notes]]);
+    K.modal(final ? 'Final offer' : 'Offer', '<p class="cpx-sub">' + esc(K.cname(c) + ' · ' + c.id) + '</p>' + kv(rows), '<button class="hx-btn" data-act="mclose">Close</button><button class="hx-btn pri" data-act="mok">View candidate</button>');
+    var m = q(K.MD, '.hx-modal'); if (m) m.classList.add('apx-m');
+    K.UI.mok = function () { setTimeout(function () { K.ACTIONS.offerOpen({ dataset: { id: c.id } }); }, 0); };
+  }
+  K.ACTIONS.offerMenu = function (b, e) {
+    if (e) e.stopPropagation(); var c = K.cand(b.dataset.id); if (!c) return;
+    var col = b.closest('.hx-kc'), st = SK[col && col.dataset.stage] || '';
+    var l = [{ label: 'View', fn: function () { K.ACTIONS.offerOpen({ dataset: { id: c.id } }); } }];
+    if (st === 'ready' && offOf(c.id) && K.ACTIONS.apCheck) l.push({ label: 'Approval checklist', fn: function () { K.ACTIONS.apCheck({ dataset: { id: c.id } }); } });
+    if (st === 'offer') l.push({ label: 'View offer', fn: function () { offerInfo(c, false); } });
+    if (st === 'sel') l.push({ label: 'Final offer', fn: function () { offerInfo(c, true); } });
+    K.menu(b, l);
+  };
+
+  /* ---------- recruitment fixes (23 Dec) ---------- */
+  /* Openings left shows only the number left */
+  function openLeft() { qa(document, 'input[name="uxOpenings"]').forEach(function (i) { var m = /^(\d+) of \d+$/.exec(i.value); if (m) i.value = m[1]; });
+    qa(document, '.hx-kv span, .hx-kv small, .hx-kv dt, .hx-kv div').forEach(function (l) {
+      if (l.children.length || txt(l) !== 'Openings filled') return; var v = l.nextElementSibling, m = v && /^(\d+) of (\d+)/.exec(txt(v)); if (!m) return;
+      l.textContent = 'Openings left'; v.textContent = String(Math.max(0, m[2] - m[1]));
+    });
+  }
+  document.addEventListener('change', function (e) { if (e.target && e.target.name === 'vacancy') setTimeout(openLeft, 80); }, true);
+
+  /* Activity next to Hiring progress: the same step list, each with when it happened and who did it */
+  function actSteps(pa) {
+    var al = q(pa, '.sl-al'); if (!al || al.dataset.apx) return; al.dataset.apx = '1';
+    var title = txt(q(document, '.hx-overlay .hx-dtitle')), day = '', items = [];
+    [].slice.call(al.children).forEach(function (n) {
+      if (n.classList.contains('sl-day')) { day = txt(n).replace(/^[A-Za-z]+,\s*/, ''); return; }
+      if (!n.classList.contains('sl-ev')) return;
+      var t = txt(q(n, 'b')), sub = txt(q(n, 'small')), u = q(n, 'u'), by = u ? (u.getAttribute('title') || txt(u)) : '', ic = q(n, 'i');
+      var when = [day, /\d{1,2}:\d{2}/.test(sub) ? sub : ''].filter(Boolean).join(', ');
+      var who = by && by !== title ? by : (!/\d{1,2}:\d{2}/.test(sub) && sub && sub !== title ? sub : '');
+      items.push('<li class="done' + (n.classList.contains('red') ? ' apx-red' : '') + '"><i>' + (ic ? ic.innerHTML : '') + '</i><div><b>' + esc(t) + '</b><span>' + esc([when, who ? 'by ' + who : ''].filter(Boolean).join(' · ')) + '</span></div></li>');
+    });
+    if (!items.length) return;
+    var ol = document.createElement('ol'); ol.className = 'jv apx-jv'; ol.innerHTML = items.reverse().join('');
+    al.hidden = true; al.after(ol);
+  }
+
+  /* info pop-ups (Interview needed first, Round already done) look like the other confirm pop-ups */
+  var CFI = '<span class="sl-cf-i"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500 22 20.500H2L12 3.500Z" fill="#fbbf24" stroke="#fbbf24" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.500M12 17.300v.01" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>';
+  function infoPop(md) {
+    var w = md, m = q(w, '.hx-modal'); if (!m || m.dataset.apxCf || w.classList.contains('sl-cf') || w.classList.contains('sl-pk')) return;
+    var k = [].slice.call(m.children), mh = k[0], mf = k[k.length - 1];
+    if (!/^(Interview needed first|Round already done)$/.test(txt(mh))) return;
+    m.dataset.apxCf = '1';
+    var ps = k.slice(1, -1).filter(function (x) { return x.matches('p'); }); if (!ps.length || ps.length !== k.length - 2) return;
+    var p = document.createElement('p'); p.className = 'hx-help'; p.innerHTML = ps.map(function (x) { return x.innerHTML; }).join('<br><br>');
+    ps.forEach(function (x) { x.remove(); }); mh.after(p);
+    w.classList.add('sl-cf'); if (!q(m, '.sl-cf-i')) m.insertAdjacentHTML('afterbegin', CFI);
+  }
+
+  /* Recommendation: Recommend, Hold, Reject (saved records keep their value) */
+  function relabel(root) {
+    if (!root || !root.nodeType) return; var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: function (n) { var p = n.parentNode; return p && /^(TEXTAREA|SCRIPT|STYLE)$/.test(p.nodeName) || p && p.isContentEditable ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; } }), t, l = [];
+    while ((t = w.nextNode())) if (/ecommend/.test(t.nodeValue) && /\b[Nn]ot recommend(ed)?\b/.test(t.nodeValue)) l.push(t);
+    l.forEach(function (x) { x.nodeValue = x.nodeValue.replace(/\bNot recommended\b/g, 'Rejected').replace(/\bNot recommend\b/g, 'Reject').replace(/\bnot recommended\b/g, 'rejected'); });
+  }
+
+  /* Edit feedback: with feedback on more than one round, ask which round first */
+  var fbEdit0 = K.ACTIONS.intFbEdit;
+  if (fbEdit0) K.ACTIONS.intFbEdit = function (b) {
+    var self = this, args = arguments, id = b && b.dataset && b.dataset.id; if (id) return fbEdit0.apply(self, args);
+    var rec = (K.OV && K.OV.dataset.rec) || '', I = K.DB.interviews || [], cur = I.find(function (x) { return x.id === rec; }), c = cur ? K.cand(cur.cand) : /^CAN/.test(rec) ? K.cand(rec) : null;
+    var l = c ? I.filter(function (x) { return x.cand === c.id && (x.feedback || []).length; }).sort(function (a, b2) { return a.at < b2.at ? -1 : 1; }) : [];
+    if (l.length < 2) return fbEdit0.apply(self, args);
+    var on = cur && l.indexOf(cur) >= 0 ? cur.id : '';
+    function avg(x) { var r = x.feedback[0].r || []; return r.length ? (r.reduce(function (a, v) { return a + v; }, 0) / r.length).toFixed(1) : '-'; }
+    K.modal('Edit feedback', '<p class="cpx-sub">' + esc(K.cname(c)) + ' has feedback on ' + l.length + ' rounds. Which round do you want to edit?</p><div class="ux2-pk-l apx-rl" role="radiogroup">' + l.map(function (x) {
+      var f = x.feedback[0]; return '<button type="button" role="radio" data-r="' + esc(x.id) + '" aria-checked="' + (x.id === on) + '" class="' + (x.id === on ? 'on' : '') + '"><i></i><span><strong>' + esc(x.round) + ' round</strong><small>' + esc([K.fmt(x.at) + (String(x.at).length > 10 ? ', ' + String(x.at).slice(11, 16) : ''), f.sign || f.by].filter(Boolean).join(' · ')) + '</small></span><u>★ ' + avg(x) + '</u></button>';
+    }).join('') + '</div>', '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Edit feedback</button>');
+    var md = K.MD, m = q(md, '.hx-modal'); m.classList.add('apx-m'); var ok = q(md, '[data-act="mok"]'); ok.disabled = !on;
+    q(md, '.apx-rl').addEventListener('click', function (e) { var x = e.target.closest('[data-r]'); if (!x) return; e.stopPropagation(); on = x.dataset.r; qa(md, '.apx-rl [data-r]').forEach(function (y) { var s2 = y === x; y.classList.toggle('on', s2); y.setAttribute('aria-checked', s2); }); ok.disabled = false; });
+    K.UI.mok = function () { if (!on) return false; var pick = on; setTimeout(function () { fbEdit0.call(self, { dataset: { id: pick } }); }, 0); };
+  };
+
+  var RT = 0;
+  new MutationObserver(function () {
+    clearTimeout(RT); RT = setTimeout(function () {
+      try {
+        openLeft(); if (K.MD) infoPop(K.MD);
+        qa(document, '.sl-mg .sl-mgp').forEach(actSteps);
+        relabel(K.OV); relabel(K.MD); qa(document, '[role="listbox"]').forEach(relabel); if (K.ROOT) relabel(K.ROOT);
+      } catch (e) { console.error('[Decision forms] fixes', e); }
+    }, 20);
+  }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- assets (23 Dec) ---------- */
+  /* row menus: Assign employee opens the issue form; no Return asset / Vacate */
+  var menu0 = K.menu;
+  if (menu0) K.menu = function (b, items) {
+    if (Array.isArray(items) && items.some(function (x) { return x && /^(Add employee|Issue asset|Return asset|Vacate|Maintenance request|Audit asset)$/.test(x.label); })) {
+      items = items.filter(function (x) { return !(x && /^(Return asset|Vacate)$/.test(x.label)); }).map(function (x) { return x && /^(Add employee|Issue asset)$/.test(x.label) ? Object.assign({}, x, { label: 'Assign employee' }) : x; });
+    }
+    return menu0.call(this, b, items);
+  };
+  /* the asset form: Ownership half width next to Company, no Location, photo as a normal field with an upload button */
+  var UP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>';
+  function astForm(ov) {
+    var own = q(ov, 'select[name="own"]'); if (!own) return;
+    var f = own.closest('.hx-field'); if (f) { f.classList.remove('sl-full'); var nx = f.nextElementSibling; if (nx && nx.tagName === 'DIV' && !nx.children.length && !txt(nx)) nx.remove(); }
+    qa(ov, 'input[name="location"]').forEach(function (i) { var w = i.closest('.hx-field'); if (w) w.remove(); });
+    var up = q(ov, '#as-photo .as-up'); if (up && !up.dataset.apx) {
+      up.dataset.apx = '1'; up.classList.add('apx-up'); up.innerHTML = '<span>Upload photo</span><i>' + UP + '</i>';
+      var ref = q(ov, '.hx-drawer-b input.hx-input:not([type=hidden]), .hx-drawer-b .hx-input'); if (ref) { var cs = getComputedStyle(ref); up.style.background = cs.backgroundColor; up.style.borderRadius = cs.borderRadius; up.style.minHeight = cs.height; }
+      var box = q(ov, '#as-photo'); if (box) box.classList.add('apx-phbox');
+    }
+  }
+  /* full histories in the normal form width, as cards: name and status first, details under */
+  function D2() { return K.DB; }
+  function asset2(tag) { return (D2().assets || []).concat(D2().deletedAssets || []).find(function (a) { return a.tag === tag; }); }
+  function emp2(id) { return (D2().employees || []).find(function (e) { return e.id === id; }) || {}; }
+  function ename2(id) { return emp2(id).name || id || '-'; }
+  function issues2(tag) { return (D2().issues || []).filter(function (i) { return i.asset === tag; }); }
+  function stays2(tag) { var l = []; issues2(tag).forEach(function (i) { (i.custodians || []).forEach(function (c) { l.push({ i: i, c: c }); }); }); return l.sort(function (x, y) { return x.c.from < y.c.from ? 1 : -1; }); }
+  function days2(a, b) { function p(x) { x = String(x).slice(0, 10).split('-'); return Date.UTC(+x[0], x[1] - 1, +x[2]); } return Math.max(0, Math.round((p(b) - p(a)) / 864e5)); }
+  function mov2(a) { return a.category !== 'Immovable'; }
+  function cost2(m) { return +m.act || 0; }
+  function mOf2(tag) { return (D2().maint || []).filter(function (m) { return m.asset === tag; }).sort(function (x, y) { return x.date < y.date ? 1 : -1; }); }
+  function usd(v) { return K.money(Math.round((+v || 0) * 100) / 100); }
+  var MC = { Requested: 'c-amber', Approved: 'c-blue', 'In progress': 'c-purple', Completed: 'c-green', Closed: 'c-gray', Rejected: 'c-red', Cancelled: 'c-gray' };
+  function ch2(t, c) { return '<span class="hx-chip ' + (c || 'c-gray') + '">' + esc(t) + '</span>'; }
+  function stats(l) { return '<div class="apx-st">' + l.map(function (x) { return '<div><b>' + x[1] + '</b><span>' + esc(x[0]) + '</span></div>'; }).join('') + '</div>'; }
+  function hist(title, a, body, foot) {
+    K.modal(esc(title), '<p class="cpx-sub">' + esc((a.desc || a.type || '') + ' · ' + a.tag) + '</p>' + body, foot || '<button class="hx-btn pri" data-act="mclose">Close</button>');
+    var m = q(K.MD, '.hx-modal'); if (m) m.classList.add('apx-m', 'apx-hm');
+  }
+  K.ACTIONS.ux2Hand = function (b) {
+    var a = asset2(b.dataset.id); if (!a) return; var m = mov2(a), l = stays2(a.tag), now = l.filter(function (x) { return !x.c.to; }).length, t = new Date().toISOString().slice(0, 10);
+    var cards = l.map(function (x) {
+      var c = x.c, e = emp2(c.emp), d = days2(c.from, c.to || t);
+      return '<button type="button" class="apx-hc" data-act="ux2TrnOpen" data-id="' + esc(x.i.id) + '"><div class="apx-hc-h"><em>' + ini(ename2(c.emp)) + '</em><span><b>' + esc(ename2(c.emp)) + '</b><small>' + esc([c.emp, e.dept].filter(Boolean).join(' · ')) + '</small></span>' + (c.to ? ch2(m ? 'Returned' : 'Moved out', 'c-gray') : ch2(m ? 'With employee' : 'Staying', 'c-blue')) + '</div>' +
+        '<div class="apx-hc-g"><div><span>' + (m ? 'Given on' : 'Moved in') + '</span><b>' + esc(K.fmt(c.from)) + '</b></div><div><span>' + (m ? 'Returned on' : 'Moved out') + '</span><b>' + (c.to ? esc(K.fmt(c.to)) : '-') + '</b></div><div><span>Days</span><b>' + d + '</b></div><div><span>Condition</span><b>' + esc((c.cond || x.i.condition || '-') + (c.to ? ' / ' + (c.retCond || '-') : '')) + '</b></div></div></button>';
+    }).join('');
+    hist(m ? 'Handover history' : 'Move-in history', a, stats([[m ? 'With now' : 'Staying now', now], [m ? 'Handovers' : 'Move-ins', l.length], [m ? 'Returned' : 'Moved out', l.length - now]]) + (l.length ? '<p class="hx-sub apx-hs">' + (m ? 'Every handover' : 'Every move-in') + '</p><div class="apx-hl">' + cards + '</div>' : '<p class="ux2-none">' + (m ? 'It has not been given to anyone yet.' : 'Nobody has stayed here yet.') + '</p>'));
+  };
+  K.ACTIONS.ux2Svc = function (b) {
+    var a = asset2(b.dataset.id); if (!a) return; var ms = mOf2(a.tag), done = ms.filter(function (m) { return m.status === 'Completed' || m.status === 'Closed'; }).length, shut = ms.filter(function (m) { return /Rejected|Cancelled/.test(m.status); }).length;
+    var every = a.interval ? 'Service every ' + a.interval + ' ' + a.unit : 'No service interval set';
+    var cards = ms.map(function (m) { var t = cost2(m) || +m.est || 0; return '<button type="button" class="apx-hc" data-act="ux2MntOpen" data-id="' + esc(m.id) + '"><div class="apx-hc-h"><span><b>' + esc(m.type || 'Service') + '</b><small>' + esc(m.id + ' · ' + K.fmt(m.date) + (m.vendor ? ' · ' + m.vendor : '')) + '</small></span>' + ch2(m.status, MC[m.status]) + '</div>' + (m.problem ? '<p class="apx-hc-p">' + esc(m.problem) + '</p>' : '') + '<div class="apx-hc-g"><div><span>' + (cost2(m) ? 'Cost' : 'Estimate') + '</span><b>' + (t ? usd(t) : '-') + '</b></div><div><span>Paid by</span><b>' + esc(m.bearer || 'Company') + '</b></div></div></button>'; }).join('');
+    var can = !(a.status === 'Disposed' || a.status === 'Written Off');
+    hist('Service history', a, stats([['Requests', ms.length], ['Done', done], ['Open', ms.length - done - shut]]) + '<p class="apx-line">' + esc(every) + '</p>' + (ms.length ? '<p class="hx-sub apx-hs">Every request</p><div class="apx-hl">' + cards + '</div>' : '<p class="ux2-none">This asset has not been serviced yet.</p>'),
+      '<button class="hx-btn" data-act="mclose">Close</button>' + (can ? '<button class="hx-btn pri" data-act="ux2MntNew" data-id="' + esc(a.tag) + '">New service request</button>' : ''));
+  };
+  K.ACTIONS.ux2Cost = function (b) {
+    var a = asset2(b.dataset.id); if (!a) return; var ms = mOf2(a.tag).filter(function (m) { return cost2(m) || +m.est; }), tot = 0; ms.forEach(function (m) { tot += cost2(m); });
+    var cards = ms.map(function (m) { return '<button type="button" class="apx-hc" data-act="ux2MntOpen" data-id="' + esc(m.id) + '"><div class="apx-hc-h"><span><b>' + esc(m.type || 'Service') + '</b><small>' + esc(m.id + ' · ' + K.fmt(m.end || m.date) + (m.vendor ? ' · ' + m.vendor : '')) + '</small></span><strong class="apx-amt">' + (cost2(m) ? usd(cost2(m)) : usd(m.est) + ' est.') + '</strong></div><div class="apx-hc-g"><div><span>Paid by</span><b>' + esc(m.bearer || 'Company') + '</b></div><div><span>Status</span><b>' + esc(m.status) + '</b></div></div></button>'; }).join('');
+    hist('Cost history', a, stats([['Purchase cost', usd(a.cost)], ['Spent so far', usd(tot)], ['Entries', ms.length]]) + (ms.length ? '<p class="hx-sub apx-hs">Every cost</p><div class="apx-hl">' + cards + '</div>' : '<p class="ux2-none">Nothing has been spent on this asset yet.</p>'));
+  };
+  if (!K.ACTIONS.ux2TrnOpen) K.ACTIONS.ux2TrnOpen = function (b) { K.closeModal(); setTimeout(function () { if (K.ACTIONS.trnView) K.ACTIONS.trnView({ dataset: { id: b.dataset.id } }); }, 0); };
+  if (!K.ACTIONS.ux2MntOpen) K.ACTIONS.ux2MntOpen = function (b) { K.closeModal(); setTimeout(function () { if (K.ACTIONS.mntView) K.ACTIONS.mntView({ dataset: { id: b.dataset.id } }); }, 0); };
+  if (!K.ACTIONS.ux2MntNew) K.ACTIONS.ux2MntNew = function (b) { K.closeModal(); setTimeout(function () { if (K.ACTIONS.mntNewFor) K.ACTIONS.mntNewFor({ dataset: { id: b.dataset.id } }); }, 0); };
+  new MutationObserver(function () { try { if (K.OV) astForm(K.OV); } catch (e) { console.error('[Decision forms] assets', e); } }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- Employees and Loan & Benefit: no company menu in the header; on Employees it sits next to All Department ---------- */
+  function hdrCo() { return document.querySelector('header button[aria-haspopup="listbox"], [role="banner"] button[aria-haspopup="listbox"]'); }
+  function coPage() { return /^#\/(employees|loan-benefit|loans|medical|payroll|settings|users|company)(\/|\?|$)/.test(location.hash); }
+  function realItems() { var lb = [].slice.call(document.querySelectorAll('[role="listbox"]')).find(function (x) { return !x.closest('.hx') && x.querySelector('[role="menuitem"],[role="option"]'); }); return lb ? qa(lb, '[role="menuitem"],[role="option"]') : []; }
+  function pickCo(btn) {
+    var h = hdrCo(); if (!h) return; h.click();
+    setTimeout(function () {
+      var cur = txt(h), names = realItems().map(txt).filter(Boolean);
+      if (h.getAttribute('aria-expanded') === 'true') h.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      if (!names.length) return;
+      var back = '#/' + (location.hash.replace(/^#\//, '').split(/[/?]/)[0] || 'dashboard');
+      var AL = window.HXALL, ALL = 'All companies', canAll = AL && AL.routes.test(location.hash);
+      if (canAll) { names = [ALL].concat(names); if (AL.on()) cur = ALL; }
+      coPop(btn, names, cur, function (n) {
+        if (canAll && n === ALL) { AL.set(true); allRefresh(); return; }
+        if (AL && AL.flag()) { AL.set(false); if (n === txt(h)) { allRefresh(); return; } }
+        if (n === cur) return; BACK = { to: back, until: Date.now() + 20000, n: 0 }; h.click(); setTimeout(function () { var it = realItems().find(function (x) { return txt(x) === n; }); if (it) it.click(); }, 60); });
+    }, 60);
+  }
+  /* the company list looks like the app's own filter lists: a search box, then the companies, the chosen one marked */
+  window.HXCOPOP = coPop;
+  function coPop(anchor, names, cur, pick) {
+    var old = document.querySelector('.apx-pop'); if (old) { old.remove(); return; }
+    var w = document.createElement('div'); w.className = 'apx-pop'; w.setAttribute('role', 'listbox');
+    w.innerHTML = '<input class="apx-pop-q" placeholder="Search company" aria-label="Search company"><div class="apx-pop-l"></div>';
+    var r = anchor.getBoundingClientRect(); w.style.left = Math.max(8, Math.min(r.left, innerWidth - 268)) + 'px'; w.style.top = (r.bottom + 6) + 'px'; w.style.minWidth = Math.max(240, r.width) + 'px';
+    function draw(qs) { var nq = (qs || '').toLowerCase(); q(w, '.apx-pop-l').innerHTML = names.filter(function (n) { return !nq || n.toLowerCase().indexOf(nq) >= 0; }).map(function (n) { return '<button type="button" role="option" aria-selected="' + (n === cur) + '" class="' + (n === cur ? 'on' : '') + '" data-n="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') || '<p class="apx-pop-none">No company matches</p>'; }
+    function off() { w.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); }
+    function out(e) { if (!w.contains(e.target) && !anchor.contains(e.target)) off(); }
+    function key(e) { if (e.key === 'Escape') { e.stopPropagation(); off(); } }
+    w.addEventListener('click', function (e) { var b = e.target.closest('[data-n]'); if (!b) return; e.stopPropagation(); off(); pick(b.dataset.n); });
+    q(w, '.apx-pop-q').addEventListener('input', function (e) { draw(e.target.value); });
+    document.body.appendChild(w); draw(''); setTimeout(function () { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); var i = q(w, '.apx-pop-q'); if (i) i.focus(); }, 0);
+  }
+  /* the lists ask again when the choice changes between one company and all of them */
+  function allRefresh() {
+    try { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); } catch (e) {}
+    var b = '#/' + (location.hash.replace(/^#\//, '').split(/[/?]/)[0] || 'dashboard'); BACK = { to: b, until: Date.now() + 8000, n: 0 };
+    location.hash = '#/dashboard'; setTimeout(coMenus, 400);
+  }
+  function makeCo(src) {
+    var mine = src.cloneNode(true); mine.setAttribute('data-apx-co', '1'); mine.removeAttribute('style');
+    qa(mine, '[style]').forEach(function (x) { if (/display:\s*none/.test(x.getAttribute('style'))) x.style.removeProperty('display'); });
+    var b = q(mine, 'button') || mine; b.removeAttribute('aria-expanded'); b.removeAttribute('disabled'); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-label', 'Company');
+    b.addEventListener('click', function (e) { e.stopPropagation(); e.preventDefault(); pickCo(b); });
+    return mine;
+  }
+  function label(mine, lab) { var bb = q(mine, 'button') || mine, tn = null, wk = document.createTreeWalker(bb, NodeFilter.SHOW_TEXT), t; while ((t = wk.nextNode())) { if (t.nodeValue.trim()) { tn = t; break; } } if (tn && tn.nodeValue.trim() !== lab) tn.nodeValue = lab; bb.title = lab; }
+  function coMenus() {
+    var h = hdrCo(); if (!h) return; var w = h.parentElement, on = coPage();
+    if (on && w.style.display !== 'none') { w.style.setProperty('display', 'none', 'important'); w.dataset.apxHide = '1'; }
+    if (!on && w.dataset.apxHide) { w.style.removeProperty('display'); delete w.dataset.apxHide; }
+    if (!on) { qa(document, '[data-apx-co]').forEach(function (x) { x.remove(); }); return; }
+    var AE = window.HXALL && window.HXALL.emp && window.HXALL.emp(), lab = window.HXALL && window.HXALL.on() ? (AE ? window.HXALL.label() : 'All companies') : txt(h);
+    /* the page title names the company; with all companies it says so */
+    var real = txt(h), tt = qa(document, 'main p, main h1, main h2').find(function (x) { var r = x.getBoundingClientRect(); return r.top > 70 && r.top < 170 && r.left < 160 && !x.closest('.hx') && !x.children.length && (txt(x) === real || x.dataset.apxT); });
+    if (tt) { if (lab === 'All companies' || AE) { if (!tt.dataset.apxT) tt.dataset.apxT = '1'; if (txt(tt) !== lab) tt.textContent = lab; } else if (tt.dataset.apxT) { delete tt.dataset.apxT; if (txt(tt) !== real) tt.textContent = real; } }
+    /* Employees has its own company menu beside the sort button (hx-emp.js) */
+    if (AE) { qa(document, '[data-apx-co]').forEach(function (x) { x.remove(); }); return; }
+    /* 1. a list with department and position filters: next to All Department */
+    var pos = qa(document, 'button[aria-haspopup="menu"]').find(function (b) { return /^All Positions?$/.test(txt(b)) && !b.closest('.hx') && b.getBoundingClientRect().width; });
+    var dep = pos && pos.parentElement && pos.parentElement.previousElementSibling && q(pos.parentElement.previousElementSibling, 'button[aria-haspopup="menu"]');
+    if (dep && dep.closest('[data-apx-co]')) dep = null;
+    if (!dep) dep = qa(document, 'button[aria-haspopup="menu"]').find(function (b) { return txt(b) === 'All Department' && !b.closest('[data-apx-co]') && !b.closest('.hx') && b.getBoundingClientRect().width; });
+    if (dep) {
+      var dw = dep.parentElement, mine = dw.parentElement.querySelector(':scope > [data-apx-co]');
+      qa(document, '[data-apx-co]').forEach(function (x) { if (x !== mine) x.remove(); });
+      if (!mine) { mine = makeCo(dw); dw.parentElement.insertBefore(mine, dw); }
+      var bx = q(mine, 'button'); bx.removeAttribute('disabled'); if (!dep.disabled && bx.className !== dep.className) bx.className = dep.className;
+      var pr = dw.parentElement; if (pr.style.flexDirection !== 'row') { pr.style.setProperty('display', 'flex', 'important'); pr.style.setProperty('flex-direction', 'row', 'important'); pr.style.setProperty('gap', '8px'); pr.style.setProperty('align-items', 'center'); pr.style.setProperty('width', 'auto', 'important'); pr.style.setProperty('min-width', 'max-content', 'important'); pr.style.setProperty('flex', '0 0 auto', 'important'); pr.style.setProperty('max-width', 'none', 'important'); }
+      [mine, dw].forEach(function (x) { x.style.setProperty('width', '180px', 'important'); x.style.setProperty('flex', '0 0 180px'); });
+      label(mine, lab); return;
+    }
+    /* 2. otherwise: at the top right of the page, where the page's own filters sit */
+    var title = qa(document, 'main p, main h1, main h2').find(function (x) { var r = x.getBoundingClientRect(); return r.top > 80 && r.top < 160 && r.left < 120 && !x.closest('.hx') && txt(x); });
+    var row = title; for (var i = 0; row && i < 6; i++) { row = row.parentElement; if (row && row.getBoundingClientRect().width > innerWidth * 0.6) break; }
+    if (!row || row.closest('.hx')) return;
+    var slot = row.querySelector('[data-apx-cos]'), grp = null;
+    if (!slot) { var grp = row.lastElementChild && !row.lastElementChild.contains(title) && row.lastElementChild.getBoundingClientRect().left > innerWidth / 2 ? row.lastElementChild : null; slot = row.querySelector('[data-apx-cos]'); }
+    if (!slot) {
+      slot = document.createElement('div'); slot.setAttribute('data-apx-cos', '1');
+      if (grp) { slot.className = 'apx-cos2'; grp.insertBefore(slot, grp.firstChild); grp.style.setProperty('display', 'flex'); grp.style.setProperty('align-items', 'center'); grp.style.setProperty('gap', '8px'); }
+      else { slot.className = 'apx-cos'; row.appendChild(slot); row.style.setProperty('position', 'relative'); }
+    }
+    var mine2 = slot.querySelector('[data-apx-co]');
+    qa(document, '[data-apx-co]').forEach(function (x) { if (x !== mine2) x.remove(); });
+    if (!mine2) { slot.innerHTML = '<button type="button" class="apx-cob"><span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>'; mine2 = slot.firstElementChild; mine2.setAttribute('data-apx-co', '1'); q(mine2, 'span').textContent = lab; mine2.addEventListener('click', function (e) { e.stopPropagation(); pickCo(mine2); }); }
+    var sp = q(mine2, 'span'); if (sp.textContent !== lab) sp.textContent = lab; mine2.title = lab;
+  }
+  var CT = 0; new MutationObserver(function () { clearTimeout(CT); CT = setTimeout(function () { try { coMenus(); } catch (e) { console.error('[Decision forms] company menu', e); } }, 40); }).observe(document.body, { childList: true, subtree: true });
+  /* switching company sends the app to the dashboard; come back to Employees */
+  var BACK = null;
+  function goBack() { if (!BACK) return; if (Date.now() > BACK.until || BACK.n > 4) { BACK = null; return; } if (location.hash.indexOf(BACK.to) !== 0) { BACK.n++; location.hash = BACK.to; } else if (BACK.n) BACK = null; }
+  window.addEventListener('hashchange', function () { setTimeout(coMenus, 50); setTimeout(goBack, 300); });
+  setInterval(goBack, 1000);
+
+  /* ---------- assets, part 2 (23 Dec) ---------- */
+  var PLUS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  var SRCH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+  var STC = { 'In stock': 'c-green', Vacant: 'c-green', Issued: 'c-blue', Occupied: 'c-blue', 'Under maintenance': 'c-amber', Transferred: 'c-gray', Disposed: 'c-gray', 'Written Off': 'c-red' };
+  /* one asset picker for every form: search on top, a list of assets, the normal form width */
+  function pickRows(l) {
+    return l.length ? '<table class="hx-table"><tbody>' + l.map(function (x) { return '<tr class="click" role="option" tabindex="0" data-tag="' + esc(x.tag) + '"><td>' + esc(x.tag) + '</td><td><b>' + esc(x.desc || x.type) + '</b></td><td>' + esc(x.category || '') + '</td><td>' + esc(x.company || '-') + '</td><td>' + ch2(x.status || '-', STC[x.status]) + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="hx-empty">No asset matches.</div>';
+  }
+  function dressPicker(md) {
+    var m = q(md, '.hx-modal'); if (!m || m.dataset.apxP) return; m.dataset.apxP = '1'; m.classList.add('apx-m', 'apx-pk');
+    qa(m, '.mp-tools select').forEach(function (x) { if (x.value) { x.value = ''; x.dispatchEvent(new Event('change', { bubbles: true })); } x.closest('.hx-field') ? x.closest('.hx-field').remove() : x.remove(); });
+    var i = q(m, '.mp-tools input'); if (i && !q(m, '.apx-sq')) { var w = document.createElement('label'); w.className = 'ux2-pk-q apx-sq'; w.innerHTML = SRCH; i.parentNode.insertBefore(w, i); w.appendChild(i); i.classList.remove('hx-input'); }
+    /* All / Movable / Immovable above the list */
+    var box = q(m, '.mp-list'), tl = q(m, '.mp-tools'), cat = ''; if (!box || !tl) return;
+    function rows() { return qa(box, 'tr[data-tag]'); } function kind(r) { return txt(r.children[2]); }
+    var seg = document.createElement('div'); seg.className = 'as-seg apx-kind'; seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Asset category');
+    seg.innerHTML = [['', 'All'], ['Movable', 'Movable'], ['Immovable', 'Immovable']].map(function (x) { return '<button type="button" role="tab" data-kind="' + x[0] + '">' + x[1] + ' <b></b></button>'; }).join(''); tl.appendChild(seg);
+    function show() {
+      var l = rows(), n = 0; l.forEach(function (r) { var ok = !cat || kind(r) === cat; r.hidden = !ok; if (ok) n++; });
+      qa(seg, 'button').forEach(function (b) { var k = b.dataset.kind, on = k === cat; b.className = on ? 'on' : ''; b.setAttribute('aria-selected', on); q(b, 'b').textContent = l.filter(function (r) { return !k || kind(r) === k; }).length; });
+      var e = q(box, '.apx-nok'); if (l.length && !n) { if (!e) box.insertAdjacentHTML('beforeend', '<div class="hx-empty apx-nok">No ' + cat.toLowerCase() + ' asset matches.</div>'); } else if (e) e.remove();
+    }
+    seg.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; e.stopPropagation(); cat = b.dataset.kind; var x = q(box, '.apx-nok'); if (x) x.remove(); show(); box.scrollTop = 0; });
+    if (i) i.addEventListener('input', function () { setTimeout(show, 0); }); show(); setTimeout(show, 0);
+  }
+  var mp0 = K.ACTIONS.mpOpen;
+  if (mp0) K.ACTIONS.mpOpen = function () { var r = mp0.apply(this, arguments); if (K.MD) dressPicker(K.MD); return r; };
+  function auPicker() {
+    var ok = window.HXCO && window.HXCO.ok ? window.HXCO.ok : function () { return true; }, pool = (K.DB.assets || []).filter(function (a) { return a.status !== 'Disposed' && a.status !== 'Written Off' && ok(a.company); }), Q = '';
+    K.modal('Select asset', '<div class="mp-tools"><input id="apx-aq" placeholder="Search asset ID, name or serial no." aria-label="Search asset"></div><div class="mp-list" id="apx-al" role="listbox" aria-label="Assets"></div>', '<button class="hx-btn" data-act="mclose">Cancel</button>');
+    var md = K.MD; dressPicker(md); var box = q(md, '#apx-al');
+    function draw() { var nq = (K.norm ? K.norm(Q) : Q.toLowerCase()); box.innerHTML = pickRows(pool.filter(function (a) { return !nq || (K.norm ? K.norm([a.tag, a.desc, a.serial, a.reg, a.type].join(' ')) : [a.tag, a.desc].join(' ').toLowerCase()).indexOf(nq) >= 0; })); }
+    q(md, '#apx-aq').addEventListener('input', function (e) { Q = e.target.value; draw(); });
+    function pick(tr) { var t = tr.dataset.tag; K.closeModal(); setTimeout(function () { K.ACTIONS.auPick({ dataset: { id: t } }); auField(); }, 0); }
+    box.addEventListener('click', function (e) { var tr = e.target.closest('tr[data-tag]'); if (tr) pick(tr); });
+    box.addEventListener('keydown', function (e) { var tr = e.target.closest('tr[data-tag]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(tr); } });
+    draw(); setTimeout(function () { var x = q(md, '#apx-aq'); if (x) x.focus(); }, 30);
+  }
+  /* audit form: the asset is chosen with + like the other forms */
+  function auField() {
+    var o = K.OV, aq = o && q(o, '.au-q'); if (!aq) return;
+    var f = q(aq, '.apx-auf'); if (!f) { aq.insertAdjacentHTML('afterbegin', '<div class="hx-field sl-ppl mp-f apx-auf"><button type="button" class="mp-b" aria-label="Choose asset"><span class="mp-ph">Asset*</span><i aria-hidden="true">+</i></button></div>'); f = q(aq, '.apx-auf'); q(f, 'button').addEventListener('click', function (e) { e.stopPropagation(); auPicker(); }); }
+    var tag = (q(o, 'input[name="tag"]') || {}).value; f.hidden = !!tag;
+  }
+  /* maintenance form: Vendor as a normal dropdown, with Add new vendor */
+  function venField(ov) {
+    var vi = q(ov, 'input[name="vendor"][list]'); if (!vi || vi.dataset.apx) return; vi.dataset.apx = '1';
+    var names = qa(ov, '#as-vlist option').map(function (o) { return o.value; }).filter(Boolean), fw = vi.closest('.hx-field'); if (!fw) return;
+    var nf = document.createElement('div'); nf.innerHTML = K.field('Vendor', K.sel('apxVen', names.concat([['__new', '+ Add new vendor']]), '', 'Select')); nf = nf.firstElementChild;
+    fw.parentNode.insertBefore(nf, fw); fw.hidden = true; fw.style.display = 'none'; vi.removeAttribute('list');
+    var nv = null;
+    q(nf, 'select').addEventListener('change', function (e) {
+      var v = e.target.value;
+      if (v === '__new') { if (!nv) { var d = document.createElement('div'); d.innerHTML = K.field('New vendor name', K.inp('apxNewVen', ''), true); nv = d.firstElementChild; nf.after(nv); q(nv, 'input').addEventListener('input', function (x) { vi.value = x.target.value; }); K.enhance(ov); } vi.value = ''; q(nv, 'input').focus(); }
+      else { if (nv) { nv.remove(); nv = null; } vi.value = v; }
+    });
+    K.enhance(ov);
+  }
+  /* Service List: a search box like the other lists */
+  var SQ = '';
+  function svcSearch() {
+    var sec = qa(document, 'section.hx-sec').find(function (x) { return x.dataset.list === 'Service List' || txt(q(x, '.hx-sec-t')) === 'Service List'; }); if (!sec) return;
+    var tb = q(sec, '.hx-toolbar'); if (!tb) { tb = document.createElement('div'); tb.className = 'hx-toolbar'; var sb = q(sec, '.hx-sec-b'); if (!sb) return; sb.insertBefore(tb, sb.firstChild); }
+    var i = q(tb, '.apx-svq'); if (!i) { tb.insertAdjacentHTML('afterbegin', '<input class="hx-input apx-svq" type="search" placeholder="Search ID, asset, type, site" aria-label="Search services">'); i = q(tb, '.apx-svq'); i.value = SQ; i.addEventListener('input', function () { SQ = i.value; filt(); }); }
+    function filt() { var n = SQ.toLowerCase().trim(); qa(sec, 'tbody tr').forEach(function (r) { r.style.display = !n || r.textContent.toLowerCase().indexOf(n) >= 0 ? '' : 'none'; }); }
+    filt();
+  }
+  /* Issue and return page: Asset, Move-in and Move-out cards in one style, with View asset / View history */
+  function tRow(c, m, out, i0) { var e = emp2(c.emp); return '<div class="apx-tr"><em>' + ini(ename2(c.emp)) + '</em><span><b>' + esc(ename2(c.emp)) + '</b><small>' + esc([c.emp, e.dept].filter(Boolean).join(' · ')) + '</small><small>' + esc(out ? K.fmt(c.to) + ' · ' + (c.retCond || 'condition not noted') : K.fmt(c.from) + ' · ' + (c.cond || (i0 && i0.condition) || 'condition not noted')) + '</small></span>' + (out ? ch2(m ? 'Returned' : 'Moved out', 'c-gray') : c.to ? ch2(m ? 'Returned' : 'Moved out', 'c-gray') : ch2(m ? 'With employee' : 'Staying', 'c-blue')) + '</div>'; }
+  function tCard(title, sub, btn, body) { return '<div class="apx-tc"><div class="apx-tc-h"><div><h3>' + esc(title) + '</h3><p>' + esc(sub) + '</p></div>' + btn + '</div>' + body + '</div>'; }
+  function vBtn(act, id, t) { return '<button type="button" class="apx-vb" data-act="' + act + '" data-id="' + esc(id) + '">' + t + '</button>'; }
+  function trnCards(ov) {
+    var id = ov.dataset.rec; if (!/^TRN/.test(id || '')) return; var i = (D2().issues || []).find(function (x) { return x.id === id; }); if (!i) return;
+    var a = asset2(i.asset) || { tag: i.asset }, m = mov2(a), cs = i.custodians || [], now = cs.filter(function (c) { return !c.to; }), ret = cs.filter(function (c) { return c.to; });
+    var secs = qa(ov, '.rec-lc,.rec-low > section').filter(function (s) { return !s.dataset.apx && q(s, 'h3'); }), find = function (re) { return secs.find(function (s) { return re.test(txt(q(s, 'h3'))); }); };
+    var sa = find(/^Asset$/), si = find(/^(Handover|Handover history|Move-in history)$/), so = find(/^(Return|Move out|Return history|Move-out history)$/);
+    if (sa) { sa.dataset.apx = '1'; sa.dataset.ux2 = '1'; sa.classList.add('apx-tcs'); sa.innerHTML = tCard('Asset', a.tag, vBtn('astView', a.tag, 'View asset'), '<div class="apx-ta">' + (window.SLPhoto ? window.SLPhoto(a.tag) : '') + '<span><b>' + esc(a.desc || a.type || a.tag) + '</b><small>' + esc([a.type, a.serial || a.reg || a.address].filter(Boolean).join(' · ')) + '</small><small>' + esc([a.company, a.site].filter(Boolean).join(' · ')) + '</small></span>' + ch2(a.status || '-', STC[a.status]) + '</div>' + stats([['Condition now', esc(a.condition || '-')], ['Purchase cost', usd(a.cost)], [m ? 'With' : 'Staying', now.length + (now.length === 1 ? ' person' : ' people')]])); }
+    if (si) { si.dataset.apx = '1'; si.dataset.ux2 = '1'; si.classList.add('apx-tcs'); si.innerHTML = tCard(m ? 'Handover history' : 'Move-in history', cs.length + (cs.length === 1 ? (m ? ' handover' : ' move-in') : (m ? ' handovers' : ' move-ins')), vBtn('ux2Hand', a.tag, 'View history'), '<div class="apx-tl">' + cs.slice().sort(function (x, y) { return x.from < y.from ? 1 : -1; }).map(function (c) { return tRow(c, m, false, i); }).join('') + '</div><div class="apx-t2"><div><span>Accessories</span><b>' + esc(i.accessories || '-') + '</b></div><div><span>Acknowledged</span><b>' + (i.ack ? esc(K.fmt(i.ackDate)) : 'Pending') + '</b></div></div>'); }
+    if (so) { so.dataset.apx = '1'; so.dataset.ux2 = '1'; so.classList.add('apx-tcs'); so.innerHTML = tCard(m ? 'Return history' : 'Move-out history', ret.length + ' of ' + cs.length + (m ? ' returned' : ' moved out'), vBtn('ux2Hand', a.tag, 'View history'), ret.length ? '<div class="apx-tl">' + ret.slice().sort(function (x, y) { return x.to < y.to ? 1 : -1; }).map(function (c) { return tRow(c, m, true); }).join('') + '</div>' : '<p class="apx-none">' + (m ? 'Not returned yet.' : 'Nobody has moved out yet.') + '</p>'); }
+    qa(ov, 'button[data-act="trnNewFor"]').forEach(function (b) { if (/^\+?\s*Add employee$/.test(txt(b))) b.textContent = txt(b).replace('Add employee', 'Assign employee'); });
+  }
+  var AT = 0; new MutationObserver(function () { clearTimeout(AT); AT = setTimeout(function () { try { if (K.OV) { trnCards(K.OV); venField(K.OV); auField(); } svcSearch(); } catch (e) { console.error('[Decision forms] assets 2', e); } }, 60); }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- Shift Management (Attendance & Shift) is switched off for now: no dock item, its routes go to the Dashboard ---------- */
+  function noShift() {
+    if (/^#\/(attendance|shifts|working-days)(\/|\?|$)/.test(location.hash)) location.replace('#/dashboard');
+    var nav = document.querySelector('[aria-label="Primary navigation"]'); if (!nav) return;
+    qa(nav, 'a,button').forEach(function (x) { if (x.getAttribute('aria-label') === 'Attendance & Shift') { var c = x; while (c.parentElement && c.parentElement !== nav && c.parentElement.children.length === 1) c = c.parentElement; if (c.style.display !== 'none') c.style.setProperty('display', 'none', 'important'); } });
+  }
+  window.addEventListener('hashchange', noShift); noShift();
+  new MutationObserver(function () { clearTimeout(noShift.t); noShift.t = setTimeout(noShift, 50); }).observe(document.body, { childList: true, subtree: true });
+  window.HXAPX = { toOffer: toOffer, toSelected: toSelected, toStop: toStop };
+})();
+
+/* Every popup form: when it is taller than the screen, the title and the buttons stay in view and only the fields scroll */
+(function () {
+  'use strict';
+  function fit() {
+    [].forEach.call(document.querySelectorAll('.hx-modal-wrap:not(.sl-cf) > .hx-modal'), function (m) {
+      var f = m.querySelector(':scope > .hx-mf'), o = getComputedStyle(m).overflowY, on = !!f && (o === 'auto' || o === 'scroll') && m.scrollHeight > m.clientHeight + 1;
+      if (m.classList.contains('fx-sc') !== on) m.classList.toggle('fx-sc', on);
+    });
+  }
+  var T = 0; function soon() { cancelAnimationFrame(T); T = requestAnimationFrame(fit); }
+  new MutationObserver(function (l) { if (document.querySelector('.hx-modal-wrap')) soon(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+  window.addEventListener('resize', soon); document.addEventListener('input', soon, true);
+})();

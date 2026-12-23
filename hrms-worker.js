@@ -6250,6 +6250,28 @@ async function fill(pg, file) {
   await pg.exec("set session_replication_role = origin");
   await pg.exec("create table if not exists __hrms_white_ready (at timestamptz default now())");
 }
+/* sample data added on top of hrms-data.json, once per version, also in a database that already exists */
+async function fillExtra(pg) {
+  let src;
+  try { src = JSON.parse(await text("hrms-extra.json", "Adding sample data")); } catch { return; }
+  const mark = "__hrms_extra_v" + (Number(src.version) || 1);
+  const has = await pg.query("select 1 from information_schema.tables where table_name = $1", [mark]);
+  if (has.rows.length) return;
+  try {
+    await pg.exec("set session_replication_role = replica");
+    for (const t of src.tables || []) {
+      const rows = src.data[t] ? objects(src.data[t]) : [];
+      for (let i3 = 0; i3 < rows.length; i3 += 1500)
+        await pg.query(`insert into "${t}" select * from json_populate_recordset(null::"${t}", $1::json) on conflict do nothing`, [JSON.stringify(rows.slice(i3, i3 + 1500))]);
+    }
+    for (const q of src.sql || []) await pg.exec(q);
+    await pg.exec(`create table if not exists "${mark}" (at timestamptz default now())`);
+  } catch (err2) {
+    console.error("[sample data]", err2);
+  } finally {
+    await pg.exec("set session_replication_role = origin");
+  }
+}
 var ready = (async () => {
   const keep = await idbWorks();
   let file = null;
@@ -6266,6 +6288,7 @@ var ready = (async () => {
   }
   const done = await pg.query("select 1 from information_schema.tables where table_name = '__hrms_white_ready'");
   if (!done.rows.length) await fill(pg, dataFile());
+  await fillExtra(pg);
   globalThis.__hrmsPg = singleConnectionTransactions(pg);
   say("Starting HRMS");
   const mod = await within(import(here("hrms-backend.js")), 18e4);
