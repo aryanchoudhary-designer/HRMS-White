@@ -32,14 +32,15 @@ Without it the database can't start, sign-in fails and the login page shows.
 | `hrms-backend.js` | HRMS API (runs in the worker) |
 | `pg-wasm.js`, `pg-fs.js` | Postgres engine for the browser |
 | `hrms-data.json` | Schema + seed data (add this file) |
-| `hrms-extra.json` | Extra demo data loaded next to `hrms-data.json` |
+| `hrms-extra.json`, `hrms-extra2.json` | Extra demo data loaded next to `hrms-data.json` (the second one adds 3 companies with their branches and departments) |
+| `hx-org.js`, `hx-org.css` | Settings > HRMS Masters > Organization Chart |
 | `hx.js`, `hx.css`, `hx-*.js/.css` | Recruitment, Onboarding, Assets, Admin Expenses, Facilities, Calendar, Contact book, Employees bars and company menus |
 | `ui-pattern.js/.css`, `add-employee.js` | Shared UI layer and the Add Employee form |
 
 
 ## Data
 
-`hrms-data.json` is the demo database from the artifact (6 companies, 318 employees, attendance, payroll, loans, leave, medical). It is all demo data — `example.com` emails and `DEMO-` ID numbers. The app loads it into an in-browser Postgres on first open and auto signs in, so no login is needed.
+`hrms-data.json` is the demo database from the artifact (6 companies, plus 3 from `hrms-extra2.json`, 318 employees, attendance, payroll, loans, leave, medical). It is all demo data — `example.com` emails and `DEMO-` ID numbers. The app loads it into an in-browser Postgres on first open and auto signs in, so no login is needed.
 
 ## Rules for collaborators (and their Claude)
 

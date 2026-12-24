@@ -110,7 +110,8 @@
   var DB;
   function load() { try { var s = localStorage.getItem(KEY); if (s) { DB = JSON.parse(s); ensure(); return; } } catch (e) {} DB = seed(); ensure(); save(); }
   function ensure() { var x = seed2(); Object.keys(x).forEach(function (k) { if (DB[k] == null) DB[k] = x[k]; }); Object.keys(x.seq2).forEach(function (k) { if (DB.seq[k] == null) DB.seq[k] = x.seq2[k]; }); applyMasters(); }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} }
+  var SAVES = 0;
+  function save() { SAVES++; try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} }
   function next(p) { DB.seq[p] = (DB.seq[p] || 0) + 1; return p + '-' + String(DB.seq[p]).padStart(4, '0'); }
   function audit(what) { DB.audit.unshift({ at: new Date().toISOString(), by: 'Sanya Patel (HR)', what: what }); if (DB.audit.length > 300) DB.audit.length = 300; }
   function vac(id) { return DB.vacancies.find(function (x) { return x.id === id; }); }
@@ -179,14 +180,44 @@
 
   // overlay helpers
   var OV = null;
-  function closeOverlay() { if (OV) { OV.remove(); OV = null; } }
+  /* a form opened from a details page opens over it. BACK is the page behind: Cancel uncovers it again, and after a
+     save the same record is opened afresh, whatever the form itself opens or closes. */
+  var BACK = null, INMOK = false;
+  function isPage(o) { return !!o && o.classList.contains('sl-page'); }
+  function pageOf(o) {
+    var d = o.querySelector('.sl-dir button.on[data-act][data-id]'), f = o.querySelector('.hx-drawer-f [data-id],.sl-ph [data-id]'), t = o.querySelector('.rec-tabs button.on,.sl-in .hx-dtab.on');
+    return { el: o, rec: o.dataset.rec || '', act: d && d.dataset.act, id: d ? d.dataset.id : '', cid: f ? f.dataset.id : '', tab: t ? tabName(t) : '', n: SAVES };
+  }
+  function tabName(t) { return t.textContent.replace(/\s*\(\d+\)\s*$/, '').trim(); }
+  function reopen(b) {
+    var V = { AST: 'astView', TRN: 'trnView', MNT: 'mntView', AUD: 'audView', EXP: 'expView', REC: 'recView', INT: 'intView', CAN: 'candView', VAC: 'vacView' };
+    var id = /-\d/.test(b.rec) ? b.rec : b.id || b.cid, a = b.rec === 'OFFER' ? 'offerOpen' : /-\d/.test(b.rec) ? V[id.slice(0, 3)] : b.act || V[id.slice(0, 3)]; if (b.rec === 'OFFER') id = b.cid || b.id;
+    if (!id || !ACTIONS[a]) return; var x = document.createElement('button'); x.dataset.id = id; ACTIONS[a](x, { stopPropagation: function () {}, preventDefault: function () {}, target: x });
+    if (b.tab) setTimeout(function () { var t = OV && [].slice.call(OV.querySelectorAll('.rec-tabs button,.sl-in .hx-dtab')).find(function (y) { return tabName(y) === b.tab; }); if (t && !t.classList.contains('on')) t.click(); }, 80);
+  }
+  function settle() {
+    var b = BACK; if (!b || !b.due) return; b.due = false;
+    if (OV && OV !== b.el && !isPage(OV) && !(window.SLIsDetail && window.SLIsDetail(OV.querySelector('.hx-drawer')))) return; /* one form led to another */
+    BACK = null;
+    if (b.n !== SAVES || !document.contains(b.el)) { b.el.remove(); return reopen(b); }
+    if (OV) b.el.remove(); else OV = b.el;
+  }
+  function due() { if (BACK && !BACK.due) { BACK.due = true; Promise.resolve().then(settle); } }
+  function closeAll() { if (BACK) { BACK.el.remove(); BACK = null; } if (OV) { OV.remove(); OV = null; } }
+  function closeOverlay() {
+    if (!OV) return;
+    if (!BACK && INMOK && isPage(OV) && !/^(delete|remove)/i.test(MD ? (MD.querySelector('h3') || {}).textContent || '' : '')) { BACK = pageOf(OV); BACK.n = -1; } /* saved from a popup on the page */
+    OV.remove(); OV = null; due();
+  }
   function drawer(title, sub, body, foot, tabsHtml) {
-    closeOverlay();
-    OV = document.createElement('div'); OV.className = 'hx-overlay hx' + slc();
+    var prev = OV; OV = document.createElement('div'); OV.className = 'hx-overlay hx' + slc();
     OV.style.cssText = 'gap:0;font-size:14px';
     OV.innerHTML = '<div class="hx-drawer' + (tabsHtml ? ' wide' : '') + '"><div class="hx-drawer-h"><div class="hx-dh-t"><p class="hx-dtitle">' + title + '</p>' + (tabsHtml && sub ? '<p class="hx-dsub">' + esc(sub) + '</p>' : '') + '</div>' + '<button class="hx-x" data-act="close" aria-label="Close">&times;</button>' + '</div>' + (tabsHtml || '') + '<div class="hx-drawer-b">' + body + '</div>' + (foot ? '<div class="hx-drawer-f">' + foot + '</div>' : '') + '</div>';
     OV.addEventListener('click', onClick); OV.addEventListener('change', onChange); OV.addEventListener('input', onInput);
     OV.addEventListener('mousedown', function (e) { if (e.target === OV) closeOverlay(); });
+    var det = !!(window.SLIsDetail && window.SLIsDetail(OV.querySelector('.hx-drawer')));
+    if (prev && isPage(prev) && !det) BACK = pageOf(prev); else if (prev) prev.remove();
+    if (det) due();
     document.body.appendChild(OV);
     enhance(OV);
     return OV;
@@ -262,7 +293,7 @@
     var a = b.dataset.act;
     if (a === 'close') return closeOverlay();
     if (a === 'mclose') return closeModal();
-    if (a === 'mok') { var f = UI.mok; if (f && f() !== false) closeModal(); return; }
+    if (a === 'mok') { var f = UI.mok, r; INMOK = true; try { r = f ? f() : false; } finally { INMOK = false; } if (r !== false) closeModal(); return; }
     if (a === 'pickfile') { var inpEl = b.tagName === 'INPUT' ? b : b.parentNode.querySelector('input'); var picker = document.createElement('input'); picker.type = 'file'; picker.onchange = function () { if (picker.files[0]) { inpEl.value = picker.files[0].name; inpEl.dispatchEvent(new Event('input', { bubbles: true })); } }; picker.click(); return; }
     if (ACTIONS[a]) { e.preventDefault(); ACTIONS[a](b, e); }
     if (OV) enhance(OV); if (MD) enhance(MD);
@@ -725,7 +756,7 @@
   ACTIONS.offerApprove = function () { var o = UI.offer, nx = o.chain.find(function (s) { return !s.done; }); nx.done = true; nx.comment = OV.querySelector('[name="dc"]').value; audit('Offer step approved: ' + nx.step + ' for ' + o.cand); save(); render(); offerView(UI.offerCand, o); toast(nx.step + ' approved'); };
   ACTIONS.offerReject = function () { var c = UI.offerCand; closeOverlay(); candView(c.id); toast('Use "Rejected" in the candidate status to close this case'); };
   ACTIONS.offerSave = function () { var f = formData(OV.querySelector('.hx-drawer-b')); var o = UI.offer; o.salary = f.salary; o.issued = f.issued; o.status = f.status; o.notes = f.notes; o.approvalFile = f.approvalFile; var c = UI.offerCand; if (f.salary) c.offSal = f.salary; audit('Offer saved for ' + o.cand); closeOverlay(); rerender(); toast('Offer saved'); };
-  ACTIONS.offerToSelect = function (b) { var c = cand(b.dataset.id); closeOverlay(); selectFlow(c); };
+  ACTIONS.offerToSelect = function (b) { var c = cand(b.dataset.id); if (!isPage(OV)) closeOverlay(); selectFlow(c); };
 
   // =====================================================================
   // ONBOARDING (kanban)
@@ -1700,6 +1731,7 @@
   function readList(key) { var out = []; ROOT.querySelectorAll('[data-list="' + key + '"] [data-item]').forEach(function (i) { if (i.value.trim()) out.push(i.value.trim()); }); return out; }
   function renderSettings() {
     var id = CTX.sub || 'hx-recruitment'; var m = DB.masters; var body = '';
+    if (id === 'hx-orgchart' && window.HXORG) return window.HXORG.html();
     var saveBtn = '<div class="hx-row" style="justify-content:flex-end"><button class="hx-btn pri" data-act="setSave" data-id="' + id + '">Save</button></div>';
     if (id === 'hx-recruitment') { var r = m.recruitment; body = '<div class="hx-grid2">' + listEditor('rounds', r.rounds, 'Interview rounds') + listEditor('sources', r.sources, 'Candidate sources') + '</div><div class="hx-grid3">' + field('Candidate re-apply gap (months)', inp('reapplyMonths', r.reapplyMonths, 'number'), true, 'Default 6 months') + field('Vacancy reminder days', inp('reminderDays', r.reminderDays), false, 'Comma separated') + field('Reminder recipients', sel('reminderTo', ['Owner + HR', 'Owner', 'HR'], r.reminderTo)) + '</div><div class="hx-grid3">' + field('Allowed attachment types', inp('attachTypes', r.attachTypes)) + field('Max attachment size (MB)', inp('attachSizeMb', r.attachSizeMb, 'number')) + field('Status labels', inp('statusLabels', r.statusLabels, 'text', 'readonly'), false, 'Fixed by the candidate status flow') + '</div>' + field('Tracker import mapping', fileInp('mapping', r.mapping || ''), false, 'Excel column mapping for the existing recruitment tracker') + saveBtn; }
     else if (id === 'hx-checklists') { body = m.checklists.map(function (c, i) { return '<div style="border:1px solid #e8ecf6;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px"><div class="hx-grid2">' + field('Country', inp('c' + i + 'country', c.country)) + field('Role', inp('c' + i + 'role', c.role)) + '</div><div class="hx-grid2">' + listEditor('tasks' + i, c.tasks, 'Tasks') + listEditor('docs' + i, c.docs, 'Required documents') + '</div></div>'; }).join('') + '<div class="hx-row" style="justify-content:space-between"><button class="hx-btn" data-act="chkAdd">+ Add template</button><button class="hx-btn pri" data-act="setSave" data-id="' + id + '">Save</button></div>'; }
@@ -1793,7 +1825,7 @@
       el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', onInput);
       render();
     },
-    unmount: function (el) { if (ROOT === el) { closeOverlay(); closeModal(); closeMenu(); ROOT = null; } },
+    unmount: function (el) { if (ROOT === el) { if (!(window.HXHOP && window.HXHOP())) { closeAll(); closeModal(); } closeMenu(); ROOT = null; } },
     reset: function () { DB = seed(); ensure(); save(); render(); }
   };
   window.addEventListener('hashchange', function () { if (OV && OV.classList.contains('hx-cp')) closeOverlay(); if (ROOT) render(); });

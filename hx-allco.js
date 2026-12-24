@@ -52,7 +52,7 @@
     });
   }
   var ROWS = {};
-  window.HXALL = { force: '', dept: '', deptName: function (id) { return ENT[id] ? ENT[id].name : ''; }, emp: emp, empCo: empCo, setEmpCo: setEmpCo, rows: ROWS, load: function () { return COS ? Promise.resolve(COS) : window.HRMS_API ? Promise.resolve(window.HRMS_API.companies()).then(function (l) { if (!COS) COS = (l || []).filter(function (c) { return c && c.id && c.membershipStatus !== 'suspended'; }).map(function (c) { return { id: c.id, name: c.name }; }); var got = COS; if (!COS.length) COS = null; return got; }) : Promise.resolve([]); },
+  window.HXALL = { reset: function () { COS = null; BRS = {}; }, branchName: function (t) { t = String(t || '').trim().toLowerCase(); return Object.keys(ENT).some(function (k) { return ENT[k].kind === 'branches' && ENT[k].name === t; }); }, force: '', dept: '', deptName: function (id) { return ENT[id] ? ENT[id].name : ''; }, emp: emp, empCo: empCo, setEmpCo: setEmpCo, rows: ROWS, load: function () { return COS ? Promise.resolve(COS) : window.HRMS_API ? Promise.resolve(window.HRMS_API.companies()).then(function (l) { if (!COS) COS = (l || []).filter(function (c) { return c && c.id && c.membershipStatus !== 'suspended'; }).map(function (c) { return { id: c.id, name: c.name }; }); var got = COS; if (!COS.length) COS = null; return got; }) : Promise.resolve([]); },
     label: function () { if (!emp()) return flag() ? 'All companies' : ''; var c = empCo() && (COS || []).find(function (x) { return x.id === empCo(); }); return c ? c.name : 'All companies'; }, log: LOG, own: OWN, ent: function () { return ENT; }, on: on, flag: flag, set: setFlag, routes: ROUTES, companies: function () { return COS || []; } };
 
   /* a record id in the path tells which company owns it; lookup lists (branches, departments...) are matched by name */
@@ -91,6 +91,20 @@
     var cid = sess(); if (!cid) return req; var u = swap(req.url, cid), b = typeof req.body === 'string' ? swap(req.body, cid) : req.body;
     return u === req.url && b === req.body ? req : { method: req.method, url: u, headers: req.headers, body: b };
   }
+  /* Employees does not use branches: a company's list is its whole list, and its departments are those of all its branches */
+  var BRS = {};
+  function branchesOf(req, c) {
+    return BRS[c.id] || (BRS[c.id] = ask(withCo(req, c.id, '/api/v1/org/branches?limit=25')).then(function (r) { var j = json(r), l = (j && j.data && j.data.branches) || []; if (!l.length) delete BRS[c.id]; return l; }));
+  }
+  function allDepts(req, u, c) {
+    return branchesOf(req, c).then(function (l) {
+      return Promise.all(l.map(function (b) { var out = []; function page(cur) { return ask(withCo(req, c.id, '/api/v1/org/departments?branchId=' + b.id + '&limit=25' + (cur ? '&cursor=' + encodeURIComponent(cur) : ''))).then(function (r) { var j = json(r), d = (j && j.data) || {}; out.push({ r: r, j: j }); return d.hasMore && d.nextCursor ? page(d.nextCursor) : out; }); } return page(''); }));
+    }).then(function (ll) {
+      var fl = [].concat.apply([], ll), ok = fl.find(function (x) { return x.j && x.j.data && Array.isArray(x.j.data.departments); }); if (!ok) return fl[0] ? { c: c, r: fl[0].r, j: fl[0].j } : null;
+      var rows = [].concat.apply([], fl.map(function (x) { return (x.j && x.j.data && x.j.data.departments) || []; }));
+      return { c: c, r: ok.r, j: Object.assign({}, ok.j, { data: Object.assign({}, ok.j.data, { departments: rows, hasMore: false, nextCursor: null }) }) };
+    });
+  }
   function route(msg) {
     var req = msg.req, own = owner(req.url);
     if (req.method !== 'GET' && !own && typeof req.body === 'string') { var ids = req.body.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) || []; for (var n = 0; n < ids.length && !own; n++) if (OWN[ids[n]] && !ENT[ids[n]]) own = OWN[ids[n]]; }
@@ -105,9 +119,12 @@
       var page = pk ? Math.max(1, +sp.get(pk) || 1) : 1, lim = lk ? Math.max(1, +sp.get(lk) || 20) : 0;
       if (pk && lim) { sp.set(pk, '1'); sp.set(lk, String(Math.min(1000, page * lim))); }
       var dn = list0 && !sp.has('departmentId') && !sp.has('positionId') ? window.HXALL.dept : '';
-      var jobs = cos.map(function (c) { var url = urlFor(u, c, curs); if (dn && url) { var di = BYN['departments|' + dn + '|' + c.id]; url = di ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'departmentId=' + di : null; } return url ? ask(withCo(req, c.id, url)).then(function (r) { return { c: c, r: r, j: json(r) }; }) : null; }).filter(Boolean);
+      if (list0) sp.delete('branchId');
+      var dep0 = emp() && /^\/api\/v1\/org\/departments\/?$/.test(u.pathname) && !sp.get('search') && !curs;
+      var jobs = cos.map(function (c) { if (dep0) return allDepts(req, u, c); var url = urlFor(u, c, curs); if (dn && url) { var di = BYN['departments|' + dn + '|' + c.id]; url = di ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'departmentId=' + di : null; } return url ? ask(withCo(req, c.id, url)).then(function (r) { return { c: c, r: r, j: json(r) }; }) : null; }).filter(Boolean);
       if (!jobs.length) { POST.call(WK, msg); return; }
       return Promise.all(jobs).then(function (rs) {
+        rs = rs.filter(Boolean); if (!rs.length) { POST.call(WK, msg); return; }
         LOG.push({ url: req.url, rs: rs.map(function (x) { var d = x.j && x.j.data; return [x.c.name, x.r.status, x.j && x.j.message, d && (Array.isArray(d) ? 'arr' + d.length : Object.keys(d).map(function (k) { return k + (Array.isArray(d[k]) ? '[' + d[k].length + ']' : ''); }).join(','))]; }) }); if (LOG.length > 40) LOG.shift();
         var ok = rs.filter(function (x) { return x.r.status >= 200 && x.r.status < 300 && x.j; });
         if (!ok.length) { deliver(msg.id, rs[0].r); return; }

@@ -121,7 +121,7 @@
   document.addEventListener('mousedown', function (e) { if (POP && !POP.contains(e.target) && !e.target.closest('.sl-ic')) closePop(); });
 
   /* ---------- row menu icons ---------- */
-  function menuIcon(l) { l = l.toLowerCase(); return /^change status/.test(l) ? 'stage' : /^new$/.test(l) ? 'plus' : /onboarding case/.test(l) ? 'stage' : /return|vacate|unselect/.test(l) ? 'back' : /add employee|issue|allocate/.test(l) ? 'user' : /maintenance|start work/.test(l) ? 'tool' : /\bview|open/.test(l) ? 'eye' : /upload/.test(l) ? 'clip' : /verified/.test(l) ? 'check' : /edit|feedback/.test(l) ? 'edit' : /delete/.test(l) ? 'trash' : /approve|complete|reopen|resume|shortlist|select/.test(l) ? 'check' : /hold/.test(l) ? 'pause' : /schedule/.test(l) ? 'cal' : /close|reject|cancel|backed off/.test(l) ? 'x' : 'doc'; }
+  function menuIcon(l) { l = l.toLowerCase(); return /^change status/.test(l) ? 'stage' : /^new$/.test(l) ? 'plus' : /onboarding case/.test(l) ? 'stage' : /return|vacate|unselect/.test(l) ? 'back' : /add employee|assign employee|issue|allocate/.test(l) ? 'user' : /maintenance|start work/.test(l) ? 'tool' : /\bview|open/.test(l) ? 'eye' : /upload/.test(l) ? 'clip' : /verified/.test(l) ? 'check' : /edit|feedback/.test(l) ? 'edit' : /delete/.test(l) ? 'trash' : /approve|complete|reopen|resume|shortlist|select/.test(l) ? 'check' : /hold/.test(l) ? 'pause' : /schedule/.test(l) ? 'cal' : /close|reject|cancel|backed off/.test(l) ? 'x' : 'doc'; }
   function dressMenu(m) { if (m.dataset.sl) return; m.dataset.sl = '1'; all('button', m).forEach(function (b) { b.classList.toggle('danger', /^(delete|remove)/i.test(txt(b))); b.insertAdjacentHTML('afterbegin', S(P[menuIcon(txt(b))])); }); }
 
   /* ---------- details page ---------- */
@@ -131,6 +131,7 @@
     if (d.classList.contains('wide')) return true;
     return !!d.querySelector('.hx-drawer-b > .hx-kv,.hx-drawer-b > .rec-tabs') && !d.querySelector('.hx-drawer-f [data-act="close"]');
   }
+  window.SLIsDetail = isDetail;
   function closeDetail() { if (CUR && document.contains(CUR)) CUR.dispatchEvent(new MouseEvent('mousedown', { bubbles: false })); }
   function records(root) {
     var out = [];
@@ -222,10 +223,11 @@
   window.SLToggle = toggleCard;
   /* a record always opens on its own route: the left menu and the list behind it switch to that section */
   var HOME = { CAN: ['recruitment', 'candidates'], INT: ['recruitment', 'interviews'], VAC: ['recruitment', 'vacancies'], AST: ['assets', 'register'], TRN: ['assets', 'issue-return'], MNT: ['assets', 'maintenance'], AUD: ['assets', 'audit'] };
+  var HOP = 0; window.HXHOP = function () { return Date.now() - HOP < 600; }; /* opening a record moves its list along; that route change must not close the record */
   function goHome(ov) {
     var K = window.__HXK, rec = ov.dataset.rec || '', ft = ov.querySelector('.hx-drawer-f [data-id]'), id = /-\d/.test(rec) ? rec : ft ? ft.dataset.id : '', h = HOME[id.slice(0, 3)]; if (!K || !h || K.ROUTE !== h[0]) return;
     var to = rec === 'OFFER' ? 'offers' : h[1], on = document.querySelector('.hx-side button.on[data-v]'); if (!on || on.closest('.hx-overlay') || on.dataset.v === to || (to === 'register' && on.dataset.v === 'accommodation')) return;
-    (h[0] === 'assets' ? K.ACTIONS.atab : K.ACTIONS.rtab)({ dataset: { v: to } }); all('.hx-side').forEach(dressSide);
+    HOP = Date.now(); (h[0] === 'assets' ? K.ACTIONS.atab : K.ACTIONS.rtab)({ dataset: { v: to } }); all('.hx-side').forEach(dressSide);
   }
   function dressDetail(ov) {
     var d = ov.querySelector(':scope > .hx-drawer'); if (!d || ov.dataset.sl) return; ov.dataset.sl = '1';
@@ -316,12 +318,14 @@
       closePk(); var on = o.picked.slice(), q = '', tag = '', co = o.co || '', cos = o.people.map(function (p) { return p.co; }).filter(function (t, i, a) { return t && a.indexOf(t) === i; }).sort(), first = o.picked.slice(); PK = el('div', 'hx hx-modal-wrap sl-pk'); if (cos.indexOf(co) < 0) co = ''; function tagsOf() { return o.people.filter(function (p) { return !co || p.co === co; }).map(function (p) { return p.tag; }).filter(function (t, i, a) { return t && a.indexOf(t) === i; }).sort(); }
       PK.innerHTML = '<div class="hx-modal" role="dialog" aria-label="' + esc(o.title) + '"><div class="hx-mh"><h3>' + esc(o.title) + '</h3></div><label class="sl-pk-q">' + S(P.search, 20) + '<input type="text" placeholder="' + esc(o.ph || 'Search') + '"></label>' + '<div class="sl-pk-t"></div><div class="sl-pk-h"></div><div class="sl-pk-l"></div><div class="hx-mf"><button type="button" class="hx-btn" data-k="no">Cancel</button><button type="button" class="hx-btn pri" data-k="ok">Add</button></div></div>';
       function f(c) { return PK.querySelector(c); }
+      /* every type or position gets its own chip color */
+      var every = o.people.map(function (p) { return p.tag; }).filter(function (t, i, a) { return t && a.indexOf(t) === i; }).sort();
       function shown() { return o.people.filter(function (p) { return (!co || p.co === co) && (!tag || p.tag === tag) && (!q || (p.name + ' ' + p.sub).toLowerCase().indexOf(q) >= 0); }).sort(function (a, b) { return (first.indexOf(b.id) >= 0) - (first.indexOf(a.id) >= 0); }); }
       function draw() {
         var l = shown(), free = l.filter(function (p) { return !p.locked; }), n = free.filter(function (p) { return on.indexOf(p.id) >= 0; }).length;
         var tags = tagsOf(); if (tags.indexOf(tag) < 0) tag = ''; f('.sl-pk-t').innerHTML = ['All'].concat(tags).map(function (t, i) { return '<button type="button" data-t="' + esc(i ? t : '') + '" class="' + ((i ? t : '') === tag ? 'on' : '') + '">' + esc(t) + '</button>'; }).join('');
         f('.sl-pk-h').innerHTML = (o.single ? '<b class="sl-pk-u">' + esc(o.unit) + '</b>' : '<button type="button" data-k="all" aria-label="Select all"><i class="' + (n && n === free.length ? 'on' : n ? 'some' : '') + '"></i>' + esc(o.unit) + '</button>') + '<span>' + (o.single ? l.length + ' found' : on.length + '/' + l.length) + '</span>';
-        var y = f('.sl-pk-l').scrollTop; f('.sl-pk-l').innerHTML = l.length ? l.map(function (p) { var c = on.indexOf(p.id) >= 0 || p.locked; return '<button type="button" role="checkbox" aria-checked="' + !!c + '" data-p="' + esc(p.id) + '"' + (p.locked ? ' disabled' : '') + '><i class="' + (c ? 'on' : '') + '"></i><b>' + esc(p.name.split(/\s+/).map(function (x) { return x[0]; }).join('').slice(0, 2).toUpperCase()) + '</b><span><strong>' + esc(p.name) + '</strong><small>' + esc(p.locked ? p.note : p.sub) + '</small></span>' + (p.tag ? '<u>' + esc(p.tag) + '</u>' : '') + '</button>'; }).join('') : '<p class="cpx-none">Nobody matches.</p>'; f('.sl-pk-l').scrollTop = y;
+        var y = f('.sl-pk-l').scrollTop; f('.sl-pk-l').innerHTML = l.length ? l.map(function (p) { var c = on.indexOf(p.id) >= 0 || p.locked; return '<button type="button" role="checkbox" aria-checked="' + !!c + '" data-p="' + esc(p.id) + '"' + (p.locked ? ' disabled' : '') + '><i class="' + (c ? 'on' : '') + '"></i><b>' + esc(p.name.split(/\s+/).map(function (x) { return x[0]; }).join('').slice(0, 2).toUpperCase()) + '</b><span><strong>' + esc(p.name) + '</strong><small>' + esc(p.locked ? p.note : p.sub) + '</small></span>' + (p.tag ? '<u class="pc' + every.indexOf(p.tag) % 10 + '">' + esc(p.tag) + '</u>' : '') + '</button>'; }).join('') : '<p class="cpx-none">' + esc(o.none || 'Nobody matches.') + '</p>'; f('.sl-pk-l').scrollTop = y;
         f('[data-k=ok]').disabled = !on.length;
       }
       f('input').oninput = function (e) { e.stopPropagation(); q = e.target.value.trim().toLowerCase(); draw(); };
@@ -431,7 +435,7 @@
   window.addEventListener('scroll', function (e) { var t = e.target; if (t.closest && t.closest('.hx-ddm')) e.stopImmediatePropagation(); else if (CAL && !(t.closest && t.closest('.sl-cal'))) closeCal(); }, true);
 
   /* leaving the details page: Escape or a route change */
-  window.addEventListener('hashchange', function () { closePop(); closeDetail(); });
+  window.addEventListener('hashchange', function () { closePop(); if (Date.now() - HOP < 600) return; closeDetail(); });
   document.addEventListener('keydown', function (e) { if (e.key !== 'Escape') return; if (POP) return closePop(); if (CUR && !document.querySelector('.hx-modal-wrap,.hx-menu,.hx-ddm')) closeDetail(); });
   window.addEventListener('resize', function () { closePop(); place(); if (CUR) all('.hx-drawer-b', CUR).forEach(fillPage); });
 

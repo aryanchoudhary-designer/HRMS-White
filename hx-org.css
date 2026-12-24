@@ -1,0 +1,67 @@
+/* Settings > HRMS Masters > Organization Chart */
+.og-s{display:flex;flex-direction:column}
+.og-s>.hx-sec-b{flex:1;min-height:0;padding:0!important;overflow:hidden!important;display:flex}
+.og-hd{display:flex;align-items:center;gap:12px}
+.og-z{display:flex;align-items:center;height:32px;padding:0 4px;border:1px solid #e8ecf6;border-radius:16px;background:#fff}
+.og-z button{width:24px;height:24px;border:0;border-radius:50%;background:#f4f5fb;color:#253555;font:600 15px/1 Montserrat,sans-serif;cursor:pointer}
+.og-z button:hover{background:#dfe5f1}
+.og-z b{min-width:48px;text-align:center;font-size:12px;font-weight:600;color:#253555}
+.og{flex:1;min-width:0;overflow:auto;cursor:grab;padding:24px 24px 104px;outline:0}
+.og:focus-visible{box-shadow:inset 0 0 0 2px #253555}
+.og.drag{cursor:grabbing;user-select:none}
+.og-t{width:max-content;min-width:100%;display:flex;justify-content:center;align-items:flex-start}
+.og ul{list-style:none;margin:0;padding:0}
+.og li{position:relative}
+/* levels side by side: countries, companies, branches */
+.oh{display:flex;align-items:flex-start;position:relative}
+.oh>li{display:flex;flex-direction:column;align-items:center;padding:14px 6px 0}
+.oh.root{gap:20px}.oh.root>li{padding-top:0}
+.oh:not(.root){margin-top:14px}
+/* a wide list keeps its parent in sight: the card slides along the line while the chart is scrolled sideways */
+.og .oh>li>.og-c.l-cty,.og .oh>li>.og-c.l-co{position:sticky;left:16px;right:16px;z-index:1}
+.on.l-cty::after,.on.l-co::after{content:"";position:absolute;left:50%;top:100%;height:14px;border-left:1.5px solid #9fb0cd}
+.oh:not(.root)>li::before,.oh:not(.root)>li::after{content:"";position:absolute;top:0;width:50%;height:14px;border-top:1.5px solid #9fb0cd}
+.oh:not(.root)>li::before{left:0}
+.oh:not(.root)>li::after{left:50%;border-left:1.5px solid #9fb0cd}
+.oh:not(.root)>li:first-child::before,.oh:not(.root)>li:last-child::after{border-top-color:transparent}
+.og .oh>li>.og-c{width:248px}
+/* levels one below the other: departments, positions */
+.oh>li>.ov{width:248px}
+.ov>li{padding:8px 0 0 26px}
+.ov>li::before{content:"";position:absolute;left:14px;top:0;bottom:0;border-left:1.5px solid #9fb0cd}
+.ov>li:last-child::before{bottom:auto;height:26px}
+.ov>li::after{content:"";position:absolute;left:14px;top:34px;width:12px;border-top:1.5px solid #9fb0cd}
+.ov>li.og-a::after{top:26px}
+.og-c{position:relative;min-width:0}
+.og-n{width:100%;height:52px;display:flex;align-items:center;gap:8px;min-width:0;padding:8px 54px 8px 10px;border:1px solid #e1e7f3;border-radius:16px;background:#f4f5fb;color:#333;text-align:left;cursor:pointer;font:inherit}
+.og-c.l-po .og-n{padding-right:32px;background:#fff}
+.og-n:hover:not(:disabled){border-color:#9fb0cd}
+.og-n:focus-visible,.og-m:focus-visible,.og-add:focus-visible,.og-z button:focus-visible,.og-rm:focus-visible{outline:2px solid #253555;outline-offset:2px}
+.og-n:disabled{cursor:default}
+.og-n>span:nth-child(2){min-width:0;flex:1;display:flex;flex-direction:column}
+.og-n b{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.og-n small{font-size:11px;line-height:14px;color:#6b6b6b;white-space:nowrap}
+.og-i{flex:none;width:32px;height:32px;border-radius:50%;background:#fff;color:#253555;display:flex;align-items:center;justify-content:center}
+.ov .og-i{width:28px;height:28px}.l-po .og-i{background:#f4f5fb}
+.og-v{position:absolute;right:32px;top:18px;transition:transform .15s}
+.on>.og-n .og-v{transform:rotate(180deg)}
+.on.l-cty>.og-n,.on.l-co>.og-n,.on.l-br>.og-n{background:#253555;border-color:#253555;color:#fff}
+.on.l-cty small,.on.l-co small,.on.l-br small{color:#dfe5f1}
+.on.l-de>.og-n{background:#dfe7f5;border-color:#c3d0e8}
+.og-m{position:absolute;right:4px;top:12px;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:#253555;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.og-m:hover{background:#dfe5f1}
+.on.l-cty>.og-m,.on.l-co>.og-m,.on.l-br>.og-m{color:#fff}.on.l-cty>.og-m:hover,.on.l-co>.og-m:hover,.on.l-br>.og-m:hover{background:#3b4d74}
+.og-add{height:36px;padding:0 16px;border:1px dashed #9fb0cd;border-radius:18px;background:#fff;color:#253555;font:500 13px Montserrat,sans-serif;white-space:nowrap;cursor:pointer}
+.og-add:hover{background:#f4f5fb;border-style:solid}
+.oh.root>.og-a{padding-top:8px}
+.og-e{margin:0;padding:12px 4px;font-size:14px;color:#6b6b6b}
+.og-f{display:flex;flex-direction:column;gap:12px}
+.og-x{display:flex;align-items:center;gap:8px}.og-x>:first-child{flex:1;min-width:0}
+.og-rm{flex:none;width:32px;height:32px;border:0;border-radius:50%;background:#f4f5fb;color:#253555;font-size:18px;line-height:1;cursor:pointer}
+.og-rm:hover{background:#dfe5f1}
+.og-p{display:flex;flex-direction:column;gap:8px}
+.og-r{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid #e8ecf6;border-radius:16px}
+.og-r em{flex:none;width:32px;height:32px;border-radius:50%;background:#e8ecf6;color:#253555;font-style:normal;text-align:center;font-size:12px;line-height:32px;font-weight:600}
+.og-r span{display:flex;flex-direction:column;min-width:0}
+.og-r b{font-size:14px;line-height:20px;font-weight:500}.og-r small{font-size:12px;line-height:16px;color:#6b6b6b}
+@media(prefers-reduced-motion:reduce){.og-v{transition:none}}

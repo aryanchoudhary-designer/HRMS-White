@@ -1,4 +1,5 @@
-/* Employees route: "Add Employee" in steps, built from the app's own form components.
+/* Employees route: "Add Employee" as one short form with only the details an employee record needs; the rest is added from the
+   employee's View details page. Built from the app's own form components.
    The app passes its components in (L) and opens the returned component through its overlay manager.
    Source is manual entry or a candidate in the Joined stage of the Onboarding board. */
 (function () {
@@ -25,24 +26,17 @@
     workerCategoryId: '', branchId: '', departmentId: '', positionId: '', dateOfJoining: null, employmentDate: null,
     gender: '', nationality: '', countryOfOrigin: '', religion: '', maritalStatus: '', previousEmployer: '', qualification: '', resume: null, employmentForm: null, medicalCertificate: null, residentialAddress: '',
     docs: [], spouseName: '', spouseMobile: '', fatherName: '', motherName: '', emName: '', emRelation: '', emNumber: '' };
-  var STEPS = ['Personal Details', 'Job Details', 'Documents and Contact'], SHORT = ['Personal', 'Job', 'Documents'], LAST = STEPS.length - 1;
-  var DOCS = [['national_identification', 'National Identification No'], ['voter_registration_id', 'Voter Registration ID'], ['nasscorp_id', 'NASSCORP ID'], ['passport', 'Passport No']];
   function opt(v, l) { return { _id: v, value: v, label: l || v }; }
   var RELATIONS = ['Mother', 'Father', 'Spouse', 'Brother', 'Sister', 'Son', 'Daughter', 'Other'].map(function (x) { return opt(x); });
-  var REQUIRED = [['companyId', 'firstName', 'middleName', 'lastName', 'dateOfBirth', 'contact'], ['newEmployeeId', 'workerCategoryId', 'branchId', 'departmentId', 'positionId', 'dateOfJoining', 'employmentDate'], []];
+  var REQUIRED = ['companyId', 'firstName', 'middleName', 'lastName', 'dateOfBirth', 'contact', 'newEmployeeId', 'workerCategoryId', 'branchId', 'departmentId', 'positionId', 'dateOfJoining'];
 
-  function check(step, f, src, cand) {
+  function check(f, src, cand) {
     var e = {}, now = new Date(), today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    REQUIRED[step].forEach(function (k) { if (!String(f[k] || '').trim()) e[k] = 'Required'; });
-    if (step === 0) {
-      if (!src) e.source = 'Required';
-      if (src === 'joined' && !cand) e.candidate = 'Choose a joined candidate';
-      ['contact'].forEach(function (k) { if (f[k] && !/^\+?\d{7,15}$/.test(phone(f[k]))) e[k] = 'Enter a valid number'; });
-      if (f.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = 'Enter a valid email';
-      if (f.dateOfBirth && f.dateOfBirth >= today) e.dateOfBirth = 'Must be a past date';
-    }
-    if (step === 2) f.docs.forEach(function (d) { if (!d.number.trim()) e['n_' + d.key] = 'Required'; });
-    if (step === 2) ['emNumber'].forEach(function (k) { if (f[k] && !/^\+?\d{7,15}$/.test(phone(f[k]))) e[k] = 'Enter a valid number'; });
+    REQUIRED.forEach(function (k) { if (!String(f[k] || '').trim()) e[k] = 'Required'; });
+    if (!src) e.source = 'Required';
+    if (src === 'joined' && !cand) e.candidate = 'Choose a joined candidate';
+    if (f.contact && !/^\+?\d{7,15}$/.test(phone(f.contact))) e.contact = 'Enter a valid number';
+    if (f.dateOfBirth && f.dateOfBirth >= today) e.dateOfBirth = 'Must be a past date';
     return e;
   }
 
@@ -66,9 +60,9 @@
 
     return function AddEmployee(p) {
       var open = p.open, fs = R.useState(EMPTY), f = fs[0], setF = fs[1], ss = R.useState(''), src = ss[0], setSrc = ss[1], cs = R.useState(''), candId = cs[0], setCand = cs[1];
-      var es = R.useState({}), err = es[0], setErr = es[1], ps = R.useState(0), step = ps[0], setStep = ps[1], bs = R.useState(false), busy = bs[0], setBusy = bs[1];
+      var es = R.useState({}), err = es[0], setErr = es[1], bs = R.useState(false), busy = bs[0], setBusy = bs[1];
       var ds = R.useState(null), dup = ds[0], setDup = ds[1], ks = R.useState(false), skip = ks[0], setSkip = ks[1], ws = R.useState(null), want = ws[0], setWant = ws[1];
-      var list = R.useMemo(joined, [open, src]), cand = list.find(function (x) { return x.id === candId; }) || null, box = R.useRef(null);
+      var list = R.useMemo(joined, [open, src]), cand = list.find(function (x) { return x.id === candId; }) || null;
       var enc = encodeURIComponent;
       var AL = window.HXALL || {}, cl = R.useState([]), cos = cl[0], setCos = cl[1], cw = R.useState(true), coLoad = cw[0], setCoLoad = cw[1];
       R.useEffect(function () { if (!open || !AL.load) return; var live = true, t = 0; (function ask(n) { AL.load().then(function (l) { if (!live) return; if (!(l || []).length && n < 5) { t = setTimeout(function () { ask(n + 1); }, 1200); return; } setCoLoad(false); setCos((l || []).map(function (c) { return opt(c.id, c.name); })); var cur = AL.empCo && AL.empCo(); if (cur) setF(function (x) { return x.companyId ? x : Object.assign({}, x, { companyId: cur }); }); }, function (e) { if (!live) return; if (n < 5) t = setTimeout(function () { ask(n + 1); }, 1200); else { setCoLoad(false); L.toast.error(why(e)); } }); })(0); return function () { live = false; clearTimeout(t); }; }, [open]);
@@ -88,7 +82,6 @@
         if (want && !f.positionId) { var s = hit(poss, want.pos); if (s) o.positionId = s; }
         if (Object.keys(o).length) put(o);
       }, [cats, branches, depts, poss, want, f.branchId, f.departmentId]);
-      R.useEffect(function () { if (box.current) box.current.scrollTop = 0; }, [step]);
 
       function chooseSource(v) {
         if (!v || v === src) return; var keep = !candId; setSrc(v); setCand(''); setDup(null); setSkip(false); setErr({}); setWant(null);
@@ -105,12 +98,11 @@
           docs: pass ? [{ key: 'passport', number: pass.no, expiryDate: pass.expiry || null, file: null }] : [] }));
       }
       function next(force) {
-        if (busy) return; var e = check(step, f, src, cand); setErr(e); if (Object.keys(e).length) return;
-        if (step === 0 && src === 'manual' && !skip && force !== true) { var m = list.find(function (x) { return norm(x.c.first) === norm(f.firstName) && x.c.dob === f.dateOfBirth; }); if (m) { setDup(m); return; } }
-        setDup(null); if (step < LAST) setStep(step + 1); else save();
+        if (busy) return; var e = check(f, src, cand); setErr(e); if (Object.keys(e).length) return;
+        if (src === 'manual' && !skip && force !== true) { var m = list.find(function (x) { return norm(x.c.first) === norm(f.firstName) && x.c.dob === f.dateOfBirth; }); if (m) { setDup(m); return; } }
+        setDup(null); save();
       }
       async function save() {
-        for (var s = 0; s <= LAST; s++) { var e = check(s, f, src, cand); if (Object.keys(e).length) { setStep(s); setErr(e); return; } }
         setBusy(true); if (AL.load) AL.force = co;
         try {
           var found = null;
@@ -118,9 +110,9 @@
             var r = await get('employees' + hx + '&limit=25&branchId=' + enc(f.branchId) + '&workerCategoryId=' + enc(f.workerCategoryId) + '&search=' + enc(f.firstName.trim()));
             found = ((r && (r.employees || r.items)) || []).find(function (x) { return norm(x.firstName || String(x.name || '').split(' ')[0]) === norm(f.firstName) && String(x.dateOfBirth || '').slice(0, 10) === f.dateOfBirth; });
           } catch (x) { /* the server still checks on save */ }
-          if (found) { setStep(0); setErr({ firstName: 'Employee already exists' }); return; }
+          if (found) { setErr({ firstName: 'Employee already exists' }); return; }
           var photo = f.photo ? (await L.upload({ file: f.photo, purpose: 'employee-photo' })).storageUploadId : '';
-          var res = await post('employees' + hx, Object.assign({ firstName: f.firstName.trim(), middleName: f.middleName.trim(), dateOfBirth: f.dateOfBirth, branchId: f.branchId, departmentId: f.departmentId, positionId: f.positionId, workerCategoryId: f.workerCategoryId, newEmployeeId: f.newEmployeeId.trim(), phone: phone(f.contact), employmentDate: f.employmentDate, dateOfJoining: f.dateOfJoining },
+          var res = await post('employees' + hx, Object.assign({ firstName: f.firstName.trim(), middleName: f.middleName.trim(), dateOfBirth: f.dateOfBirth, branchId: f.branchId, departmentId: f.departmentId, positionId: f.positionId, workerCategoryId: f.workerCategoryId, newEmployeeId: f.newEmployeeId.trim(), phone: phone(f.contact), employmentDate: f.employmentDate || f.dateOfJoining, dateOfJoining: f.dateOfJoining },
             clean({ lastName: f.lastName.trim(), email: f.email.trim(), oldEmployeeId: f.oldEmployeeId.trim(), photo: photo })));
           var id = res && res.personId; if (!id) throw new Error('The employee could not be created');
           if (cand) { var l = read(LINKS, {}); l[cand.id] = id; write(LINKS, l); }
@@ -140,7 +132,7 @@
             var b = Object.assign(clean({ spouseName: f.spouseName.trim(), fatherName: f.fatherName.trim(), motherName: f.motherName.trim(), emergencyContactPersonName: f.emName.trim(), emergencyContactPersonRelation: norm(f.emRelation) }), intl(f.spouseMobile, { num: 'spouseMobile', ext: 'spouseMobileExtension' }), intl(f.emNumber, { num: 'emergencyContactPersonNumber', ext: 'emergencyContactNumberExtension' }));
             if (Object.keys(b).length) await post('employees/family-details' + hx, Object.assign({ personId: id }, b));
           });
-          L.toast.success('Employee added'); if (fail.length) L.toast.error('Not saved: ' + fail.join(', ') + '. Add it from the employee profile.');
+          L.toast.success('Employee added. Add the other details from View details.'); if (fail.length) L.toast.error('Not saved: ' + fail.join(', ') + '. Add it from the employee profile.');
           if (p.onCreated) p.onCreated(); p.onClose();
         } catch (x) { L.toast.error(why(x)); } finally { if (AL.load) AL.force = ''; setBusy(false); }
       }
@@ -151,54 +143,29 @@
       function text(k, label, more) { return h(L.Input, Object.assign({ label: label, value: f[k], onChange: function (e) { var o = {}; o[k] = e.target.value; put(o); }, containerWidth: 'full', size: 'md', isDisabled: busy }, msg(k), more)); }
       function select(k, label, options, more) { return h(L.Select, Object.assign({ label: label, options: options, value: f[k] || '', size: 'md', containerWidth: 'full', menuZIndex: MENU_Z, isDisabled: busy, onChange: function (v) { if (v) { var o = {}; o[k] = v; put(o); } } }, msg(k), more)); }
       function date(k, label, value, set) { return h('div', { className: 'min-w-0' }, h(L.DateField, { label: label, value: value === undefined ? f[k] : value, onChange: set || function (v) { var o = {}; o[k] = v || null; put(o); }, fullWidth: true, size: 'md', returnFormat: 'YYYY-MM-DD', disabled: busy }), err[k] ? note(err[k]) : null); }
-      function file(k, label, value, set, accept) { return h(L.File, { label: label, fileName: value ? value.name : null, value: value, isDisabled: busy, onChange: set, containerWidth: 'full', size: 'md', accept: accept || '.pdf,image/*' }); }
-      function fileOf(k, label, accept) { return file(k, label, f[k], function (x) { var o = {}; o[k] = x || null; put(o); }, accept); }
       function note(t) { return h('p', { role: 'alert', className: '!m-0 px-3 text-label-xs text-color-red-700' }, t); }
       function two(a, b) { return h('div', { className: 'grid grid-cols-2 gap-3' }, a, b); }
       function btn(label, variant, onClick, more) { return h(L.Button, Object.assign({ type: 'button', variant: variant, size: 'md', label: label, onClick: onClick }, more)); }
       function lists(l) { return l.error ? note(l.error) : null; }
 
-      /* Next stays off until every required field of this step is filled */
-      var ready = !!src && !(step === 0 && src === 'joined' && !cand) && REQUIRED[step].every(function (k) { return String(f[k] || '').trim(); }) && (step !== 2 || f.docs.every(function (d) { return d.number.trim(); }));
-      var body;
-      if (step === 0) body = [
+      /* Add stays off until every required field is filled */
+      var ready = !!src && !(src === 'joined' && !cand) && REQUIRED.every(function (k) { return String(f[k] || '').trim(); });
+      var body = [
         src === 'joined' ? h(L.Select, Object.assign({ key: 'c', label: 'Joined Candidate*', options: list.map(function (x) { return opt(x.id, x.c.first + ' ' + x.c.last + (x.v.position ? ' - ' + x.v.position : '')); }), value: candId, size: 'md', containerWidth: 'full', menuZIndex: MENU_Z, isDisabled: busy, onChange: chooseCand }, msg('candidate'))) : null,
-        src === 'joined' && !list.length ? h('p', { key: 'n', className: '!m-0 px-3 text-label-xs text-color-gray-500' }, 'No candidate is in the Joined stage yet.') : null,
         src === 'manual' || cand ? h(R.Fragment, { key: 'f' },
-          select('companyId', 'Company*', cos, { isLoading: coLoad, itemLoading: coLoad, onChange: setCompany }),
           two(text('firstName', 'First Name*'), text('middleName', 'Middle Name*')),
           two(text('lastName', 'Last Name*'), date('dateOfBirth', 'Date Of Birth*')),
-          two(text('contact', 'Contact Number*', { type: 'phone', maxLength: 15 }), text('email', 'Email Address', { type: 'email', maxLength: 254 })),
-          two(select('gender', 'Gender', ['Male', 'Female', 'Prefer not to say'].map(function (x) { return opt(x); })), text('nationality', 'Nationality')),
-          fileOf('photo', 'Employee Photo', 'image/*')) : null,
+          two(text('contact', 'Contact Number*', { type: 'phone', maxLength: 15 }), text('newEmployeeId', 'Employee ID*')),
+          select('companyId', 'Company*', cos, { isLoading: coLoad, itemLoading: coLoad, onChange: setCompany }),
+          branches.list.length > 1 ? select('branchId', 'Branch*', branches.list, { onChange: function (v) { if (v && v !== f.branchId) put({ branchId: v, departmentId: '', positionId: '' }); } }) : null,
+          two(select('departmentId', 'Department*', depts.list, { isLoading: depts.loading, itemLoading: depts.loading, isDisabled: busy || !f.branchId, onChange: function (v) { if (v && v !== f.departmentId) put({ departmentId: v, positionId: '' }); } }), select('positionId', 'Position*', poss.list, { isLoading: poss.loading, itemLoading: poss.loading, isDisabled: busy || !f.departmentId })),
+          date('dateOfJoining', 'Date Of Joining*'),
+          lists(cats), lists(branches), lists(depts), lists(poss),
+          cand && want && ((want.dept && !f.departmentId && !depts.loading) || (want.pos && !f.positionId && f.departmentId && !poss.loading)) ? h('p', { className: '!m-0 px-3 text-label-xs text-color-gray-500' }, 'From Onboarding: ' + [want.dept, want.pos].filter(Boolean).join(', ') + '. Choose the matching department and position.') : null) : null,
         dup ? h('div', { key: 'd', className: 'flex w-full flex-col gap-3 rounded-[20px] bg-color-primary-50 p-3' },
           h('p', { className: '!m-0 text-label-sm font-medium text-color-primary-900' }, dup.c.first + ' ' + dup.c.last + ' is in Joined Candidates with the same first name and date of birth.'),
           h('div', { className: 'flex w-full items-center justify-center gap-3' }, btn('Different Person', 'secondary', function () { setSkip(true); next(true); }), btn('Use Those Details', 'primary', function () { chooseCand(dup.id); }))) : null
       ];
-      if (step === 1) body = [
-        h(R.Fragment, { key: 1 },
-          two(text('newEmployeeId', 'Employee ID*'), text('oldEmployeeId', 'Old Employee ID')),
-          branches.list.length > 1 ? select('branchId', 'Branch*', branches.list, { onChange: function (v) { if (v && v !== f.branchId) put({ branchId: v, departmentId: '', positionId: '' }); } }) : null,
-          two(select('departmentId', 'Department*', depts.list, { isLoading: depts.loading, itemLoading: depts.loading, isDisabled: busy || !f.branchId, onChange: function (v) { if (v && v !== f.departmentId) put({ departmentId: v, positionId: '' }); } }), select('positionId', 'Position*', poss.list, { isLoading: poss.loading, itemLoading: poss.loading, isDisabled: busy || !f.departmentId })),
-          two(date('dateOfJoining', 'Date Of Joining*'), date('employmentDate', 'Employment Date*')),
-          lists(cats), lists(branches), lists(depts), lists(poss),
-          cand && want && ((want.dept && !f.departmentId && !depts.loading) || (want.pos && !f.positionId && f.departmentId && !poss.loading)) ? h('p', { className: '!m-0 px-3 text-label-xs text-color-gray-500' }, 'From Onboarding: ' + [want.dept, want.pos].filter(Boolean).join(', ') + '. Choose the matching department and position.') : null,
-          two(text('qualification', 'Qualification'), text('previousEmployer', 'Previous Employer')),
-          fileOf('resume', 'Resume'))
-      ];
-      if (step === 2) {
-        var setDoc = function (key, o) { setF(function (x) { return Object.assign({}, x, { docs: x.docs.map(function (d) { return d.key === key ? Object.assign({}, d, o) : d; }) }); }); if ('number' in o) setErr(function (x) { var y = Object.assign({}, x); delete y['n_' + key]; return y; }); };
-        body = [h(L.MultiSelect, { key: 'm', label: 'Identity Documents', options: DOCS.map(function (d) { return opt(d[0], d[1]); }), value: f.docs.map(function (d) { return d.key; }), size: 'md', containerWidth: 'full', maxVisibleChips: 2, chipStroke: false, menuZIndex: MENU_Z, isDisabled: busy, onChange: function (v) { put({ docs: DOCS.filter(function (d) { return v.indexOf(d[0]) >= 0; }).map(function (d) { return f.docs.find(function (x) { return x.key === d[0]; }) || { key: d[0], number: '', expiryDate: null, file: null }; }) }); } })]
-          .concat(f.docs.map(function (d) {
-            return h('div', { key: d.key, className: 'flex w-full flex-col gap-3' }, h('p', { className: '!m-0 text-label-sm font-semibold text-color-gray-900' }, DOCS.find(function (x) { return x[0] === d.key; })[1]),
-              two(h(L.Input, Object.assign({ label: 'No*', value: d.number, onChange: function (e) { setDoc(d.key, { number: e.target.value }); }, containerWidth: 'full', size: 'md', isDisabled: busy }, msg('n_' + d.key))), date('', 'Expiry Date', d.expiryDate, function (v) { setDoc(d.key, { expiryDate: v || null }); })),
-              file('', 'Upload', d.file, function (x) { setDoc(d.key, { file: x || null }); }));
-          }), [h(R.Fragment, { key: 'e' },
-            h(L.TextArea, { label: 'Residential Address', value: f.residentialAddress, onChange: function (e) { put({ residentialAddress: e.target.value }); }, containerWidth: 'full', size: 'md', rows: 3 }),
-            h('p', { className: '!m-0 text-label-sm font-semibold text-color-gray-900' }, 'Emergency Contact'),
-            text('emName', 'Name'),
-            two(select('emRelation', 'Relation', RELATIONS), text('emNumber', 'Contact Number', { type: 'phone', maxLength: 15 })))]);
-      }
 
       /* first the question, the same way as New expense: who is being added */
       if (!gone) return h(L.Dialog, Object.assign({}, L.layer(p), { open: lo.formOpen, title: 'Add Employee', width: '480px', backdrop: 'dim', onClose: lo.requestClose, submitOnEnter: false,
@@ -210,12 +177,9 @@
 
       return h(L.Dialog, Object.assign({}, L.layer(p), { open: lo.formOpen, title: 'Add Employee', width: '480px', backdrop: 'dim', loading: busy, onClose: lo.requestClose, submitOnEnter: false,
         footer: h('div', { className: 'flex w-full items-center justify-center gap-3' },
-          step ? btn('Back', 'secondary', function () { setErr({}); setStep(step - 1); }, { disabled: busy }) : btn('Back', 'secondary', function () { setErr({}); setGone(false); }, { disabled: busy }),
-          btn(step < LAST ? 'Next' : 'Add', 'primary', function () { next(); }, { disabled: busy || !ready, loading: busy })) }),
-        h('ol', { className: 'sl-steps', 'aria-label': 'Steps' }, SHORT.map(function (s, i) { return h('li', { key: s, className: i < step ? 'done' : i === step ? 'on' : '', 'aria-current': i === step ? 'step' : undefined }, h('i', { 'aria-hidden': true }), h('span', null, s)); })),
-        h('div', { ref: box, className: 'sl-step-b -mx-6 flex w-[calc(100%+3rem)] flex-col gap-3 overflow-y-auto overscroll-contain px-6' },
-          h('p', { className: 'sl-step-t' }, STEPS[step]),
-          body));
+          btn('Back', 'secondary', function () { setErr({}); setGone(false); }, { disabled: busy }),
+          btn('Add', 'primary', function () { next(); }, { disabled: busy || !ready, loading: busy })) }),
+        h('div', { className: 'sl-step-b -mx-6 flex w-[calc(100%+3rem)] flex-col gap-3 overflow-y-auto overscroll-contain px-6' }, body));
     };
   };
 })();

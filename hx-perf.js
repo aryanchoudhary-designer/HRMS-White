@@ -52,20 +52,27 @@
 
   /* ---------- the panel ---------- */
   function table(h, rows, none) { return rows.length ? '<div class="sl-tbl"><table class="hx-table"><thead><tr>' + h.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<p class="cpx-none">' + esc(none) + '</p>'; }
+  var TAB = 'rev';
   function panel() {
     var w = who(); if (!w) return '<div class="hx-sec-h"><p class="hx-sec-t">Performance &amp; Salary</p></div><div class="hx-sec-b"><p class="cpx-none">Open an employee first.</p></div>';
     var r = rec(w), now = cur(r), first = +r.base || (r.hikes[0] && +r.hikes[0].from) || 0, last = r.hikes[r.hikes.length - 1], rv = r.reviews.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     var grow = first && now ? Math.round((now - first) / first * 1000) / 10 : 0, lr = rv[0];
     var kp = [['Current salary', now ? usd(now) + ' / month' : 'Not set'], ['Increments so far', r.hikes.length + (r.hikes.length === 1 ? ' time' : ' times')], ['Last increment', last ? fmt(last.date) + ' · ' + (last.pct >= 0 ? '+' : '') + last.pct + '%' : 'None yet'], ['Growth since start', first ? (grow >= 0 ? '+' : '') + grow + '%' : '-'], ['Last review', lr ? fmt(lr.date) + ' · ★ ' + lr.score.toFixed(1) : 'None yet']];
-    var hist = r.hikes.slice().reverse().map(function (h, n) {
-      var i = r.hikes.length - 1 - n;
-      return '<div class="pf-ti"><i class="' + (h.pct >= 0 ? 'up' : 'down') + '">' + (h.pct >= 0 ? '↑' : '↓') + '</i><div class="pf-tb"><div class="pf-th"><b>' + usd(h.from) + ' → ' + usd(h.to) + '</b><span class="hx-chip ' + (h.pct >= 0 ? 'c-green' : 'c-red') + '">' + (h.pct >= 0 ? '+' : '') + h.pct + '% · ' + (h.amt >= 0 ? '+' : '') + usd(h.amt).replace('USD ', 'USD ') + '</span></div><p>' + esc([h.type === 'pct' ? 'By percentage' : 'By amount', h.reason, h.review ? 'After review ' + h.review : 'Direct increment'].filter(Boolean).join(' · ')) + '</p><small>Effective ' + fmt(h.eff) + ' · entered ' + fmt(h.date) + ' by ' + esc(h.by || 'Sanya Patel (HR)') + '</small></div>' + (i === r.hikes.length - 1 ? '<button type="button" class="pf-ib" data-pf="hikeEdit" data-i="' + i + '" aria-label="Edit this increment" title="Edit">' + PEN + '</button>' : '') + '</div>';
+    /* both histories use the same card */
+    var hikes = r.hikes.map(function (h, i) {
+      var up = h.pct >= 0; return window.HXHC({ ic: up ? 'up' : 'down', date: h.eff, tone: up ? 'green' : 'red', title: usd(h.from) + ' → ' + usd(h.to), sub: h.reason || 'Salary increment', chip: '<span class="hx-chip ' + (up ? 'c-green' : 'c-red') + '">' + (up ? '+' : '') + h.pct + '%</span>', edit: i === r.hikes.length - 1 ? 'data-pf="hikeEdit" data-i="' + i + '"' : '',
+        facts: [['Increment', (up ? '+' : '') + usd(h.amt) + ' / month'], ['Given with', h.review ? 'Review ' + h.review : 'Direct increment'], ['Entered by', h.by || 'Sanya Patel (HR)'], ['Entered on', fmt(h.date)]] });
+    }).reverse();
+    if (hikes.length && first) hikes.push(window.HXHC({ ic: 'dot', tone: 'gray', title: 'Starting salary', sub: 'Before the first increment', amt: usd(first) }));
+    var revs = rv.map(function (x) {
+      return window.HXHC({ ic: 'star', date: x.date, tone: x.score >= 3.5 ? 'blue' : x.score >= 2.5 ? 'amber' : 'red', title: x.type + ' review', sub: fmt(x.from) + ' – ' + fmt(x.to), chip: '<span class="hx-chip ' + tone(x.score) + '">★ ' + x.score.toFixed(1) + ' · ' + esc(WORD[Math.round(x.score)] || '') + '</span>', act: 'data-pf="revView" data-id="' + esc(x.id) + '"', open: 'View review', edit: 'data-pf="revEdit" data-id="' + esc(x.id) + '"',
+        facts: [['Review ID', x.id], ['Reviewer', x.reviewer], ['Recommendation', x.rec || '-'], ['Increment', x.hike ? (x.hike.pct >= 0 ? '+' : '') + x.hike.pct + '%' : 'None']] });
     });
-    var rrows = rv.map(function (x) { return '<tr class="click" data-pf="revView" data-id="' + x.id + '"><td>' + x.id + '</td><td><b>' + esc(x.type) + '</b></td><td>' + esc(fmt(x.from) + ' – ' + fmt(x.to)) + '</td><td>' + esc(x.reviewer) + '</td><td><span class="hx-chip ' + tone(x.score) + '">★ ' + x.score.toFixed(1) + ' · ' + esc(WORD[Math.round(x.score)] || '') + '</span></td><td>' + esc(x.rec) + '</td><td>' + (x.hike ? '<span class="hx-chip c-green">+' + x.hike.pct + '%</span>' : '-') + '</td><td>' + fmt(x.date) + '</td><td><button type="button" class="pf-ib" data-pf="revEdit" data-id="' + x.id + '" aria-label="Edit review" title="Edit review">' + PEN + '</button></td></tr>'; });
+    var pay = TAB === 'pay', list = pay ? hikes : revs;
     return '<div class="hx-sec-h pf-h"><p class="hx-sec-t">Performance &amp; Salary</p><div class="pf-acts"><button type="button" class="hx-btn" data-pf="hikeNew">Salary increment</button><button type="button" class="hx-btn pri" data-pf="revNew">+ Performance review</button></div></div>' +
       '<div class="hx-sec-b pf-b"><div class="pf-k">' + kp.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div>' +
-      '<p class="sl-lt">Performance reviews</p>' + table(['Review ID', 'Type', 'Period', 'Reviewer', 'Overall rating', 'Recommendation', 'Increment', 'Reviewed on', ''], rrows, 'No review yet. Use + Performance review to add the first one.') +
-      '<p class="sl-lt">Salary increment history</p>' + (hist.length ? '<div class="pf-tl">' + hist.join('') + (first ? '<div class="pf-ti start"><i>●</i><div class="pf-tb"><div class="pf-th"><b>Starting salary ' + usd(first) + '</b></div><small>Before the first increment</small></div></div>' : '') + '</div>' : '<p class="cpx-none">No increment yet. Increments given after a review, or directly with Salary increment, show here with the old and new salary.</p>') + '</div>';
+      '<div class="as-seg pf-seg" role="tablist" aria-label="History">' + [['rev', 'Performance reviews', rv.length], ['pay', 'Salary increments', r.hikes.length]].map(function (x) { var on = (x[0] === 'pay') === pay; return '<button type="button" role="tab" data-pf="tab" data-v="' + x[0] + '" aria-selected="' + on + '" class="' + (on ? 'on' : '') + '">' + x[1] + ' <b>' + x[2] + '</b></button>'; }).join('') + '</div>' +
+      (list.length ? '<div class="pf-cl">' + list.join('') + '</div>' : '<p class="cpx-none">' + (pay ? 'No increment yet. Increments given with a review, or directly with Salary increment, show here.' : 'No review yet. Use + Performance review to add the first one.') + '</p>') + '</div>';
   }
   function draw() { if (P.el) { P.el.innerHTML = P.kind === 'orient' ? orientPanel() : panel(); } }
 
@@ -163,9 +170,10 @@
   }
   function onClick(e) {
     var b = e.target.closest('[data-pf]'); if (!b) return; var a = b.dataset.pf, w = who(), r = w && rec(w);
+    if (a === 'tab') { TAB = b.dataset.v; draw(); var tb = P.el && q(P.el, '[data-pf="tab"][data-v="' + TAB + '"]'); if (tb) tb.focus({ preventScroll: true }); return; }
     if (a === 'rate') return rate(b); if (a === 'rvBack') { if (RF.n) rvStep(RF.n - 1); else K.closeModal(); return; } if (a === 'rvNext') return rvNext();
     if (a === 'revNew') return revForm(null); if (a === 'revEdit') { e.stopPropagation(); return revForm(r.reviews.find(function (x) { return x.id === b.dataset.id; })); } if (a === 'revView') return revView(b.dataset.id);
-    if (a === 'orEdit') return orientForm(); if (a === 'orPrint') return orientPrint(); if (a === 'orAdd') { q(K.MD, '#or-rows').insertAdjacentHTML('beforeend', orRow({ day: 'Day ' + (qa(K.MD, '[data-or]').length + 1), time: '09:00' })); K.enhance(K.MD); return; } if (a === 'orDel') return b.closest('[data-or]').remove();
+    if (a === 'orEdit') return orientForm(); if (a === 'orPrint') return orientPrint(); if (a === 'orAdd') { q(K.MD, '#or-rows').insertAdjacentHTML('beforeend', orRow({ day: 'Day ' + (qa(K.MD, '[data-or]').length + 1), time: '09:00' })); K.enhance(K.MD); var nr = qa(K.MD, '[data-or]').pop(); nr.scrollIntoView({ block: 'nearest' }); q(nr, 'input').focus({ preventScroll: true }); return; } if (a === 'orDel') return b.closest('[data-or]').remove();
     if (a === 'hikeNew') return hikeForm(null); if (a === 'hikeEdit') return hikeForm(+b.dataset.i);
     if (a === 'hikeDel') { var i = +b.dataset.i; K.confirmBox('Delete this increment?', 'The salary goes back to ' + usd(r.hikes[i].from) + '.', 'Delete', function () { r.hikes.splice(i, 1); keep(); draw(); K.toast('Increment deleted'); }, true); }
   }
@@ -200,12 +208,20 @@
   function orRow(r) { r = r || {}; var G = '<div class="hx-grid2">'; return '<div class="sl-rp-r" data-or><div class="sl-rp-h"><span class="sl-rp-t">Activity</span><button type="button" class="sl-bin" data-pf="orDel" aria-label="Delete activity"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button></div><div class="sl-rp-g">' + field('Day', inp('orDay', r.day), true) + field('Time', inp('orTime', r.time, 'time'), true) + '<div style="grid-column:1/-1">' + field('Done by / signed by', inp('orBy', r.by)) + '</div>' + '<div style="grid-column:1/-1">' + field('Activity', inp('orWhat', r.what), true) + '</div></div></div>'; }
   function orientForm() {
     var w = who(), o = planOf(w), G = '<div class="hx-grid2">';
-    K.modal('Edit orientation plan', '<p class="cpx-sub">' + esc(w.name || w.id) + '</p>' + G + field('Starts on', inp('orStart', o.start, 'date'), true) + field('Reporting manager', sel('orMgr', (K.M.users || []).concat(o.manager && (K.M.users || []).indexOf(o.manager) < 0 ? [o.manager] : []), o.manager, 'Select')) + '</div>' + field('Meeting place', inp('orVenue', o.venue)) +
-      '<div class="sl-rp-top"><p class="hx-sub">Activities</p><button type="button" class="sl-add" data-pf="orAdd" aria-label="Add activity"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div><div class="sl-rp" id="or-rows">' + o.rows.map(function (r, i) { return orRow(r.time || o.made ? r : Object.assign({}, r, { time: TIME0[i] || '09:00' })); }).join('') + '</div><span class="hx-err" data-err="or"></span>',
-      '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Save plan</button>');
-    var md = K.MD; q(md, '.hx-modal').classList.add('pf-m'); md.addEventListener('click', onClick);
+    K.modal('Edit orientation plan', '<ol class="sl-steps"><li><i></i><span>Details</span></li><li><i></i><span>Activities</span></li></ol><div class="pf-st" data-st="0">' + G + field('Starts on', inp('orStart', o.start, 'date'), true) + field('Reporting manager', sel('orMgr', (K.M.users || []).concat(o.manager && (K.M.users || []).indexOf(o.manager) < 0 ? [o.manager] : []), o.manager, 'Select')) + '</div>' + field('Meeting place', inp('orVenue', o.venue)) +
+      '</div><div class="pf-st" data-st="1" hidden><div class="sl-rp-top"><p class="hx-sub">Activities</p><button type="button" class="sl-add" data-pf="orAdd" aria-label="Add activity"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div><div class="sl-rp" id="or-rows">' + o.rows.map(function (r, i) { return orRow(r.time || o.made ? r : Object.assign({}, r, { time: TIME0[i] || '09:00' })); }).join('') + '</div><span class="hx-err" data-err="or"></span></div>',
+      '<button class="hx-btn" data-pf="orBack">Cancel</button><button class="hx-btn pri" data-act="mok">Next</button>');
+    var md = K.MD, at = 0; q(md, '.hx-modal').classList.add('pf-m'); md.addEventListener('click', onClick);
+    /* two steps: the details, then the activities */
+    function go(n) {
+      at = n; qa(md, '.pf-st').forEach(function (d) { d.hidden = +d.dataset.st !== n; });
+      qa(md, '.sl-steps li').forEach(function (l, i) { l.className = i < n ? 'done' : i === n ? 'on' : ''; if (i === n) l.setAttribute('aria-current', 'step'); else l.removeAttribute('aria-current'); });
+      q(md, '[data-pf="orBack"]').textContent = n ? 'Back' : 'Cancel'; q(md, '[data-act="mok"]').textContent = n ? 'Save' : 'Next';
+    }
+    md.addEventListener('click', function (e) { if (!e.target.closest('[data-pf="orBack"]')) return; if (at) go(0); else K.closeModal(); }); go(0);
     K.UI.mok = function () {
-      var f = K.formData(q(md, '.hx-modal')), ok = true; K.clearErr(md); if (!f.orStart) { K.setErr(md, 'Starts on', 'Required'); ok = false; }
+      var f = K.formData(q(md, '.hx-modal')), ok = true; K.clearErr(md); if (!f.orStart) { K.setErr(md, 'Starts on', 'Required'); go(0); return false; }
+      if (!at) { go(1); return false; }
       var rows = qa(md, '[data-or]').map(function (r) { return { day: q(r, '[name="orDay"]').value.trim(), time: q(r, '[name="orTime"]').value, what: q(r, '[name="orWhat"]').value.trim(), by: q(r, '[name="orBy"]').value.trim() }; });
       if (rows.some(function (r) { return !r.day || !r.what || !r.time; })) { K.setErr(md, 'or', 'Fill the day, time and activity of every row, or delete the empty one.'); ok = false; } if (!ok) return false;
       var n = { start: f.orStart, manager: f.orMgr, venue: f.orVenue, rows: rows };

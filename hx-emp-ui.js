@@ -101,7 +101,7 @@
   var HIDE = { Contractual: 1, Default: 1 };
   function hideCats() {
     qa(document, 'button,[role="combobox"],[aria-haspopup]').forEach(function (b) {
-      var t = txt(b); if (!HIDE[t] || mine(b) || b.closest('[role="listbox"],[role="dialog"],[role="menu"]')) return; var r = b.getBoundingClientRect(); if (!r.width || r.top > 200 || r.height > 60) return;
+      var t = txt(b), emp = /^#\/employees(\?|\/?$)/.test(location.hash) && !b.classList.contains('em-co') && window.HXALL && HXALL.branchName && HXALL.branchName(t); if (!(HIDE[t] || emp) || mine(b) || b.closest('[role="listbox"],[role="dialog"],[role="menu"]')) return; var r = b.getBoundingClientRect(); if (!r.width || r.top > 200 || r.height > 60) return;
       while (b.parentElement && txt(b.parentElement) === t) b = b.parentElement; if (b.style.display !== 'none') b.style.setProperty('display', 'none', 'important');
     });
   }

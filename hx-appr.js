@@ -1,6 +1,6 @@
 /* Decision and offer forms, all in one pattern: the candidate on top with where they are moving to,
    the app's own fields, Cancel and Submit at the bottom. Submit is enabled only when the form is ready,
-   and nothing is saved until it is pressed.
+   and nothing is saved until it is pressed, except an approval, which is saved the moment Approve is pressed.
    - Send for approval / Approval checklist: one card per approver with Approve (Reject in the checklist) and Change
    - Approval -> Offer: the approvers still pending, then the offer details
    - Offer -> Selected: the accepted offer
@@ -50,9 +50,10 @@
       var n = +b.dataset.n, r = R[n], k = b.dataset.apx;
       if (k === 'ok' || k === 'no') { r.st = k === 'ok' ? 'Approved' : 'Rejected'; r.d = r.d || (r.o.st === r.st && r.o.d) || day; }
       else { r.st = 'Pending'; r.d = ''; for (var i = n + 1; i < R.length; i++) { if (!R[i].fixed) { R[i].st = 'Pending'; R[i].d = ''; } } }
+      if (opt.save) opt.save(k, r);
       draw();
     });
-    function typed(e) { var x = /^apx([dr])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][x[1] === 'd' ? 'd' : 'rm'] = e.target.value; opt.change(); }
+    function typed(e) { var x = /^apx([dr])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][x[1] === 'd' ? 'd' : 'rm'] = e.target.value; if (e.type === 'change' && opt.save) opt.save('edit', R[+x[2]]); opt.change(); }
     box.addEventListener('input', typed); box.addEventListener('change', typed);
     return {
       draw: draw,
@@ -71,14 +72,16 @@
     };
   }
   /* write the cards back to the offer, with history */
-  function apply(o, c, R) {
+  /* skip(r): rows that are left for Submit */
+  function apply(o, c, R, skip) {
     var day = today(), n0 = 0;
     R.forEach(function (r, n) {
-      var y = o.chain[n]; if (!y || r.fixed) return;
+      var y = o.chain[n]; if (!y || r.fixed || (skip && skip(r))) return;
       if (r.st === r.o.st && r.rm.trim() === r.o.rm.trim() && r.d === r.o.d) return;
       y.done = r.st === 'Approved'; y.status = r.st; y.at = r.st === 'Pending' ? '' : r.d; y.comment = r.rm.trim(); y.setBy = me(); n0++;
       (o.apHist = o.apHist || []).push({ at: new Date().toISOString(), by: me(), text: (y.step || 'Approval') + ': ' + r.st + (y.comment ? ' (' + y.comment + ')' : '') });
       if (r.st !== r.o.st) (c.history = c.history || []).push({ date: r.d || day, text: (y.step || 'Approval') + (r.st === 'Pending' ? ' approval undone' : ' ' + r.st.toLowerCase()) + (r.st === 'Rejected' && y.comment ? ': ' + y.comment : '') });
+      if (skip) r.o = { st: r.st, d: r.d, rm: r.rm };
     });
     return n0;
   }
@@ -99,16 +102,29 @@
     if (!R.length) return;
     var sum = q(m, '#ap-sum'); if (sum) sum.remove();
     var help = qa(m, 'p.hx-help')[0];
-    if (help) help.textContent = send ? 'They approve one after another. When all of them have approved, Submit moves the candidate to Approval. Until then the candidate stays in Send for approval.' : 'They approve one after another. Use Approve on each person with the date, or Change to undo it. Nothing is saved until you press Submit.';
+    if (help) help.textContent = send ? 'They approve one after another, and each approval is saved right away. When all of them have approved, Submit moves the candidate to Approval.' : 'They approve one after another, and each approval is saved right away. Press Submit to save a change or a rejection.';
     var box = document.createElement('div'); box.className = 'ux2-apl apx-l';
     var tw = q(m, '.ap-tw'); tw.after(box); tw.hidden = true;
     var all = function () { return R.every(function (r) { return r.st === 'Approved'; }); };
-    var C = Cards(box, R, { reject: track, change: function () { if (!C) return; if (send) setBtn(md, all(), 'Every approver must approve first'); else setBtn(md, C.dirty(), 'Approve or change someone first'); } });
+    /* an approval is saved at once, so Cancel or closing the form does not lose it */
+    var saved = false;
+    function keep(k, r) {
+      var c = cid && K.cand(cid), day = today(); if (!c || k === 'no' || (k === 'chg' && !send) || (k === 'edit' && r.st !== 'Approved')) return;
+      var o = offOf(cid); if (!o) { if (k !== 'ok') return; o = mkOff(c); }
+      if (!apply(o, c, R, function (x) { return x.st === 'Rejected' || (x.st === 'Approved' && (!x.d || x.d > day)) || (k === 'edit' && x !== r); })) return;
+      if (send) o.apWait = true; /* saved, but not submitted yet: stays in Send for approval */
+      K.audit && k !== 'edit' && K.audit('Approvals updated for ' + c.id); K.save(); K.clearErr(md);
+      delete md.dataset.uxSnap; /* what is on the form is saved, so closing it does not ask */
+      if (saved) return; saved = true;
+      new MutationObserver(function (l, ob) { if (!document.contains(md)) { ob.disconnect(); setTimeout(function () { K.render(); }, 0); } }).observe(document.body, { childList: true, subtree: true });
+    }
+    var C = Cards(box, R, { reject: track, save: keep, change: function () { if (!C) return; if (send) setBtn(md, all(), 'Every approver must approve first'); else setBtn(md, C.dirty() || saved, 'Approve or change someone first'); } });
     var ok0 = K.UI.mok;
     K.UI.mok = function () {
       K.clearErr(md); var err = C.error(); if (err) { K.setErr(md, 'ap', err); return false; }
       if (send && !all()) { K.setErr(md, 'ap', 'Every approver must approve before the candidate moves to Approval.'); return false; }
-      if (!send && !C.dirty()) return false;
+      if (!send && !C.dirty()) return saved ? undefined : false;
+      var w = cid && offOf(cid); if (send && w) w.apWait = false; /* submitted: the candidate can move on */
       if (track) R.forEach(function (r, n) { var s = q(t, '[name="aps_' + n + '"]'), i = q(t, '[name="apr_' + n + '"]'); if (s) s.value = r.st; if (i) i.value = r.rm.trim(); });
       var res = ok0 && ok0.apply(this, arguments); if (res === false) return res;
       var o = cid && offOf(cid), c = cid && K.cand(cid), fix = false;
@@ -187,6 +203,12 @@
         K.audit && K.audit(c.id + ' ' + st + ' from Decision and offer'); K.save(); setTimeout(function () { K.render(); }, 0); K.toast(K.cname(c) + ' ' + st.toLowerCase());
       });
   }
+
+  /* approvals saved but not submitted yet: Approve and Issue offer open the same form again */
+  ['offerApprove', 'offerEdit'].forEach(function (a) {
+    var f = K.ACTIONS[a]; if (!f) return;
+    K.ACTIONS[a] = function (b) { var o = b && b.dataset && offOf(b.dataset.id); return o && o.apWait ? K.ACTIONS.jrAppr(b) : f.apply(this, arguments); };
+  });
 
   /* a card dropped on Offer, Selected or Stop opens the form above; Send for approval stays with hx-rec.js */
   var SK = { 'Send for approval': 'ready', 'Ready to send': 'ready', 'Approval': 'appr', 'Offer': 'offer', 'Selected': 'sel', 'Stopped': 'stop' };
@@ -380,8 +402,8 @@
   /* row menus: Assign employee opens the issue form; no Return asset / Vacate */
   var menu0 = K.menu;
   if (menu0) K.menu = function (b, items) {
-    if (Array.isArray(items) && items.some(function (x) { return x && /^(Add employee|Issue asset|Return asset|Vacate|Maintenance request|Audit asset)$/.test(x.label); })) {
-      items = items.filter(function (x) { return !(x && /^(Return asset|Vacate)$/.test(x.label)); }).map(function (x) { return x && /^(Add employee|Issue asset)$/.test(x.label) ? Object.assign({}, x, { label: 'Assign employee' }) : x; });
+    if (Array.isArray(items) && items.some(function (x) { return x && /^(Add employee|Assign employee|Issue asset|Return asset|Vacate|Maintenance request|Audit asset)$/.test(x.label); })) {
+      items = items.filter(function (x) { return !(x && /^(Return asset|Vacate)$/.test(x.label)); }).map(function (x) { return x && /^(Add employee|Assign employee|Issue asset)$/.test(x.label) ? Object.assign({}, x, { label: 'Assign employee' }) : x; });
     }
     return menu0.call(this, b, items);
   };
@@ -416,27 +438,67 @@
     K.modal(esc(title), '<p class="cpx-sub">' + esc((a.desc || a.type || '') + ' · ' + a.tag) + '</p>' + body, foot || '<button class="hx-btn pri" data-act="mclose">Close</button>');
     var m = q(K.MD, '.hx-modal'); if (m) m.classList.add('apx-m', 'apx-hm');
   }
+  /* one history card for the whole app: icon, what happened, when, status or amount on the right, details under it */
+  var IC = {
+    out: '<path d="M7 17 17 7M9 7h8v8"/>', back: '<path d="M17 7 7 17M15 17H7V9"/>', tool: '<path d="M14.5 6.5a4 4 0 0 1 5-1l-2.6 2.6 1 1L20.5 6.500a4 4 0 0 1-5.500 5L8 18.500a2 2 0 0 1-2.800-2.800L12.200 9a4 4 0 0 1 2.300-2.500Z"/>',
+    cost: '<path d="M12 4v16M16 8c0-1.700-1.800-2.500-4-2.500S8 6.500 8 8.300s1.800 2.500 4 3 4 1.300 4 3.200-1.800 3-4 3-4-1-4-2.700"/>', buy: '<path d="M6 8h12l1 12H5L6 8ZM9 8V7a3 3 0 0 1 6 0v1"/>', star: '<path d="m12 4 2.500 5 5.500.8-4 3.900 1 5.500-5-2.600-5 2.600 1-5.500-4-3.900 5.500-.8L12 4Z"/>', up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', dot: '<circle cx="12" cy="12" r="3"/>'
+  };
+  /* closed: date, what happened and its status. A click drops the other details down */
+  window.HXHC = function (o) {
+    var d = o.date ? K.fmt(o.date).split(' ') : null, more = (o.facts && o.facts.length) || o.open || o.edit;
+    var tile = d && d.length === 3 ? '<span class="hcd-d ' + (o.tone || '') + '"><b>' + esc(d[0]) + '</b><small>' + esc(d[1] + ' ' + d[2]) + '</small></span>' : '<span class="hcd-d no ' + (o.tone || '') + '"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[o.ic] || IC.dot) + '</svg></span>';
+    var head = tile + '<span class="hcd-t"><b>' + esc(o.title) + '</b><small>' + esc(o.sub || '') + '</small></span>' + (o.amt ? '<strong class="hcd-a">' + esc(o.amt) + '</strong>' : '') + (o.chip || '');
+    if (!more) return '<div class="hcd"><div class="hcd-h">' + head + '</div></div>';
+    return '<div class="hcd"><button type="button" class="hcd-h" data-hcd aria-expanded="false">' + head + '<svg class="hcd-v" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>' +
+      '<div class="hcd-x"><div class="hcd-xi" inert><dl class="hcd-f">' + (o.facts || []).map(function (x) { return '<div' + (x[2] ? ' class="w"' : '') + '><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>' + (o.open || o.edit ? '<div class="hcd-b">' + (o.edit ? '<button type="button" ' + o.edit + '>Edit</button>' : '') + (o.open ? '<button type="button" ' + o.act + '>' + esc(o.open) + '</button>' : '') + '</div>' : '') + '</div></div></div>';
+  };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-hcd]'); if (!b) return; var c = b.parentNode, on = !c.classList.contains('open');
+    c.classList.toggle('open', on); b.setAttribute('aria-expanded', on); q(c, '.hcd-xi').inert = !on; if (on) setTimeout(function () { c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 230);
+  }, true);
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function handCards(a, act, pick) {
+    var m = mov2(a), t = K.iso(K.today()), ev = [];
+    stays2(a.tag).forEach(function (x) {
+      if (pick === 'now' && x.c.to) return;
+      var c = x.c, e = emp2(c.emp), n = ename2(c.emp), go = 'data-act="' + act + '" data-id="' + esc(x.i.id) + '"', d = plural(days2(c.from, c.to || t), 'day'), who = [['Employee ID', c.emp], ['Department', e.dept || '-']], paid = window.HXPAID ? window.HXPAID(a.tag, c) : 0;
+      if (c.to) ev.push({ d: c.to, k: 1, o: { ic: 'back', date: c.to, tone: 'gray', title: n, sub: (m ? 'Returned' : 'Moved out') + ' after ' + d, chip: c.retCond === 'Damaged' ? ch2('Damaged', 'c-red') : ch2(m ? 'Returned' : 'Moved out', 'c-gray'), act: go, open: 'Open record', facts: who.concat([['Condition at return', c.retCond || '-'], ['Kept for', d]]) } });
+      ev.push({ d: c.from, k: 0, o: { ic: 'out', date: c.from, tone: 'blue', title: n, sub: (m ? 'Given' : 'Moved in') + (c.to ? '' : ' · ' + d + ' so far'), chip: c.to ? '' : ch2(m ? 'In use' : 'Staying', 'c-blue'), act: go, open: 'Open record', facts: who.concat([['Condition at handover', c.cond || x.i.condition || '-'], ['Accessories', x.i.accessories || '-']], paid ? [['Paid by them for repairs', usd(paid)]] : []) } });
+    });
+    return ev.sort(function (x, y) { return x.d === y.d ? y.k - x.k : x.d < y.d ? 1 : -1; }).map(function (x) { return window.HXHC(x.o); });
+  }
+  function payers(m) { var s = window.HXSPLIT && cost2(m) ? window.HXSPLIT(m) : []; return s.length ? s.map(function (x) { return ename2(x.emp) + ' ' + usd(x.amt); }).join(', ') : m.bearer || 'Company'; }
+  function svcCards(a, act) {
+    return mOf2(a.tag).map(function (m) { var t = cost2(m) || +m.est || 0; return window.HXHC({ ic: 'tool', date: m.date, tone: m.status === 'Completed' || m.status === 'Closed' ? 'green' : /Rejected|Cancelled/.test(m.status) ? 'gray' : 'amber', title: m.type || 'Service', sub: m.vendor || 'No vendor yet', chip: ch2(m.status, MC[m.status]), act: 'data-act="' + act + '" data-id="' + esc(m.id) + '"', open: 'Open request', facts: [['Request ID', m.id], [cost2(m) ? 'Cost' : 'Estimate', t ? usd(t) : '-'], ['Paid by', payers(m)], ['Reported by', m.by === 'System' ? 'System' : ename2(m.by)]].concat(m.problem ? [['Problem', m.problem, 1]] : []) }); });
+  }
+  function costCards(a, act) {
+    var l = mOf2(a.tag).filter(cost2).map(function (m) { return window.HXHC({ ic: 'cost', date: m.end || m.date, tone: 'amber', title: m.type || 'Service', sub: m.vendor || 'Repair', amt: usd(cost2(m)), act: 'data-act="' + act + '" data-id="' + esc(m.id) + '"', open: 'Open request', facts: [['Request ID', m.id], ['Status', m.status], ['Paid by', payers(m), 1]] }); });
+    if (+a.cost) l.push(window.HXHC({ ic: 'buy', date: a.date, tone: 'blue', title: mov2(a) ? 'Purchased' : 'Acquired', sub: 'Asset cost', amt: usd(a.cost) }));
+    return l;
+  }
+  /* the three cards at the bottom of an asset: two numbers, then the newest history cards */
+  function sect(h, sub, facts, cards, none, act, tag) {
+    return '<div class="hcs"><div class="hcs-h"><div><h3>' + h + '</h3><p>' + sub + '</p></div>' + (cards.length ? '<button type="button" class="ux2-lk" data-act="' + act + '" data-id="' + esc(tag) + '">View all</button>' : '') + '</div><div class="hcs-n">' + facts.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div><div class="hcs-l">' + (cards.slice(0, 3).join('') || '<p class="ux2-none">' + none + '</p>') + '</div></div>';
+  }
+  window.HXASTHIST = {
+    tab: function (k, a) { var l = k === 'mnt' ? svcCards(a, 'mntView') : handCards(a, 'trnView', k === 'cur' ? 'now' : ''); return l.length ? '<div class="hcl">' + l.join('') + '</div>' : ''; },
+    people: function (a) { var m = mov2(a), l = stays2(a.tag), now = l.filter(function (x) { return !x.c.to; }), out = l.length - now.length; return sect(m ? 'Handover history' : 'Stay history', now.length ? (m ? 'Now with ' : 'Now staying: ') + esc(now.length > 2 ? plural(now.length, 'employee') : now.map(function (x) { return ename2(x.c.emp); }).join(' and ')) : m ? 'Nobody has it now' : 'Nobody is staying now', [[m ? 'With employees' : 'Staying now', now.length], [m ? 'Returned' : 'Moved out', out]], handCards(a, 'trnView'), m ? 'Not given to anyone yet.' : 'Nobody has stayed here yet.', 'ux2Hand', a.tag); },
+    cost: function (a) { var ms = mOf2(a.tag).filter(cost2), tot = 0; ms.forEach(function (m) { tot += cost2(m); }); return sect('Cost history', ms.length ? 'Last cost on ' + K.fmt(ms[0].end || ms[0].date) : 'Nothing spent after buying it', [['Purchase cost', a.cost ? usd(a.cost) : '-'], ['Spent on repairs', usd(tot)]], costCards(a, 'mntView'), 'No cost noted yet.', 'ux2Cost', a.tag); },
+    service: function (a) { var ms = mOf2(a.tag), last = ms.filter(function (m) { return m.status === 'Completed' || m.status === 'Closed'; })[0], open = ms.filter(function (m) { return /Requested|Approved|In progress/.test(m.status); }).length, dn = window.HXDUE ? window.HXDUE(a) : '', lv = a.lastService || (last && (last.end || last.date)); return sect('Service history', open ? plural(open, 'open request') : 'No open request', [['Last service', lv ? K.fmt(lv) : '-'], ['Next service', a.interval ? (dn ? K.fmt(dn) : 'Every ' + a.interval + ' ' + a.unit) : 'Not set']], svcCards(a, 'mntView'), 'Not serviced yet.', 'ux2Svc', a.tag); }
+  };
+  function every(l, none) { return l.length ? '<div class="apx-hl">' + l.join('') + '</div>' : '<p class="ux2-none">' + none + '</p>'; }
   K.ACTIONS.ux2Hand = function (b) {
-    var a = asset2(b.dataset.id); if (!a) return; var m = mov2(a), l = stays2(a.tag), now = l.filter(function (x) { return !x.c.to; }).length, t = new Date().toISOString().slice(0, 10);
-    var cards = l.map(function (x) {
-      var c = x.c, e = emp2(c.emp), d = days2(c.from, c.to || t);
-      return '<button type="button" class="apx-hc" data-act="ux2TrnOpen" data-id="' + esc(x.i.id) + '"><div class="apx-hc-h"><em>' + ini(ename2(c.emp)) + '</em><span><b>' + esc(ename2(c.emp)) + '</b><small>' + esc([c.emp, e.dept].filter(Boolean).join(' · ')) + '</small></span>' + (c.to ? ch2(m ? 'Returned' : 'Moved out', 'c-gray') : ch2(m ? 'With employee' : 'Staying', 'c-blue')) + '</div>' +
-        '<div class="apx-hc-g"><div><span>' + (m ? 'Given on' : 'Moved in') + '</span><b>' + esc(K.fmt(c.from)) + '</b></div><div><span>' + (m ? 'Returned on' : 'Moved out') + '</span><b>' + (c.to ? esc(K.fmt(c.to)) : '-') + '</b></div><div><span>Days</span><b>' + d + '</b></div><div><span>Condition</span><b>' + esc((c.cond || x.i.condition || '-') + (c.to ? ' / ' + (c.retCond || '-') : '')) + '</b></div></div></button>';
-    }).join('');
-    hist(m ? 'Handover history' : 'Move-in history', a, stats([[m ? 'With now' : 'Staying now', now], [m ? 'Handovers' : 'Move-ins', l.length], [m ? 'Returned' : 'Moved out', l.length - now]]) + (l.length ? '<p class="hx-sub apx-hs">' + (m ? 'Every handover' : 'Every move-in') + '</p><div class="apx-hl">' + cards + '</div>' : '<p class="ux2-none">' + (m ? 'It has not been given to anyone yet.' : 'Nobody has stayed here yet.') + '</p>'));
+    var a = asset2(b.dataset.id); if (!a) return; var m = mov2(a), l = stays2(a.tag), now = l.filter(function (x) { return !x.c.to; }).length;
+    hist(m ? 'Handover history' : 'Stay history', a, stats([[m ? 'With now' : 'Staying now', now], [m ? 'Handovers' : 'Move-ins', l.length], [m ? 'Returned' : 'Moved out', l.length - now]]) + every(handCards(a, 'ux2TrnOpen'), m ? 'Not given to anyone yet.' : 'Nobody has stayed here yet.'));
   };
   K.ACTIONS.ux2Svc = function (b) {
-    var a = asset2(b.dataset.id); if (!a) return; var ms = mOf2(a.tag), done = ms.filter(function (m) { return m.status === 'Completed' || m.status === 'Closed'; }).length, shut = ms.filter(function (m) { return /Rejected|Cancelled/.test(m.status); }).length;
-    var every = a.interval ? 'Service every ' + a.interval + ' ' + a.unit : 'No service interval set';
-    var cards = ms.map(function (m) { var t = cost2(m) || +m.est || 0; return '<button type="button" class="apx-hc" data-act="ux2MntOpen" data-id="' + esc(m.id) + '"><div class="apx-hc-h"><span><b>' + esc(m.type || 'Service') + '</b><small>' + esc(m.id + ' · ' + K.fmt(m.date) + (m.vendor ? ' · ' + m.vendor : '')) + '</small></span>' + ch2(m.status, MC[m.status]) + '</div>' + (m.problem ? '<p class="apx-hc-p">' + esc(m.problem) + '</p>' : '') + '<div class="apx-hc-g"><div><span>' + (cost2(m) ? 'Cost' : 'Estimate') + '</span><b>' + (t ? usd(t) : '-') + '</b></div><div><span>Paid by</span><b>' + esc(m.bearer || 'Company') + '</b></div></div></button>'; }).join('');
-    var can = !(a.status === 'Disposed' || a.status === 'Written Off');
-    hist('Service history', a, stats([['Requests', ms.length], ['Done', done], ['Open', ms.length - done - shut]]) + '<p class="apx-line">' + esc(every) + '</p>' + (ms.length ? '<p class="hx-sub apx-hs">Every request</p><div class="apx-hl">' + cards + '</div>' : '<p class="ux2-none">This asset has not been serviced yet.</p>'),
+    var a = asset2(b.dataset.id); if (!a) return; var ms = mOf2(a.tag), done = ms.filter(function (m) { return m.status === 'Completed' || m.status === 'Closed'; }).length, shut = ms.filter(function (m) { return /Rejected|Cancelled/.test(m.status); }).length, can = !(a.status === 'Disposed' || a.status === 'Written Off');
+    hist('Service history', a, stats([['Requests', ms.length], ['Done', done], ['Open', ms.length - done - shut]]) + '<p class="apx-line">' + esc(a.interval ? 'Service every ' + a.interval + ' ' + a.unit : 'No service interval set') + '</p>' + every(svcCards(a, 'ux2MntOpen'), 'Not serviced yet.'),
       '<button class="hx-btn" data-act="mclose">Close</button>' + (can ? '<button class="hx-btn pri" data-act="ux2MntNew" data-id="' + esc(a.tag) + '">New service request</button>' : ''));
   };
   K.ACTIONS.ux2Cost = function (b) {
-    var a = asset2(b.dataset.id); if (!a) return; var ms = mOf2(a.tag).filter(function (m) { return cost2(m) || +m.est; }), tot = 0; ms.forEach(function (m) { tot += cost2(m); });
-    var cards = ms.map(function (m) { return '<button type="button" class="apx-hc" data-act="ux2MntOpen" data-id="' + esc(m.id) + '"><div class="apx-hc-h"><span><b>' + esc(m.type || 'Service') + '</b><small>' + esc(m.id + ' · ' + K.fmt(m.end || m.date) + (m.vendor ? ' · ' + m.vendor : '')) + '</small></span><strong class="apx-amt">' + (cost2(m) ? usd(cost2(m)) : usd(m.est) + ' est.') + '</strong></div><div class="apx-hc-g"><div><span>Paid by</span><b>' + esc(m.bearer || 'Company') + '</b></div><div><span>Status</span><b>' + esc(m.status) + '</b></div></div></button>'; }).join('');
-    hist('Cost history', a, stats([['Purchase cost', usd(a.cost)], ['Spent so far', usd(tot)], ['Entries', ms.length]]) + (ms.length ? '<p class="hx-sub apx-hs">Every cost</p><div class="apx-hl">' + cards + '</div>' : '<p class="ux2-none">Nothing has been spent on this asset yet.</p>'));
+    var a = asset2(b.dataset.id); if (!a) return; var ms = mOf2(a.tag).filter(cost2), tot = 0; ms.forEach(function (m) { tot += cost2(m); });
+    hist('Cost history', a, stats([['Purchase cost', a.cost ? usd(a.cost) : '-'], ['Spent on repairs', usd(tot)], ['Repairs paid', ms.length]]) + every(costCards(a, 'ux2MntOpen'), 'No cost noted yet.'));
   };
   if (!K.ACTIONS.ux2TrnOpen) K.ACTIONS.ux2TrnOpen = function (b) { K.closeModal(); setTimeout(function () { if (K.ACTIONS.trnView) K.ACTIONS.trnView({ dataset: { id: b.dataset.id } }); }, 0); };
   if (!K.ACTIONS.ux2MntOpen) K.ACTIONS.ux2MntOpen = function (b) { K.closeModal(); setTimeout(function () { if (K.ACTIONS.mntView) K.ACTIONS.mntView({ dataset: { id: b.dataset.id } }); }, 0); };
@@ -544,44 +606,19 @@
   var PLUS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   var SRCH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
   var STC = { 'In stock': 'c-green', Vacant: 'c-green', Issued: 'c-blue', Occupied: 'c-blue', 'Under maintenance': 'c-amber', Transferred: 'c-gray', Disposed: 'c-gray', 'Written Off': 'c-red' };
-  /* one asset picker for every form: search on top, a list of assets, the normal form width */
-  function pickRows(l) {
-    return l.length ? '<table class="hx-table"><tbody>' + l.map(function (x) { return '<tr class="click" role="option" tabindex="0" data-tag="' + esc(x.tag) + '"><td>' + esc(x.tag) + '</td><td><b>' + esc(x.desc || x.type) + '</b></td><td>' + esc(x.category || '') + '</td><td>' + esc(x.company || '-') + '</td><td>' + ch2(x.status || '-', STC[x.status]) + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="hx-empty">No asset matches.</div>';
-  }
-  function dressPicker(md) {
-    var m = q(md, '.hx-modal'); if (!m || m.dataset.apxP) return; m.dataset.apxP = '1'; m.classList.add('apx-m', 'apx-pk');
-    qa(m, '.mp-tools select').forEach(function (x) { if (x.value) { x.value = ''; x.dispatchEvent(new Event('change', { bubbles: true })); } x.closest('.hx-field') ? x.closest('.hx-field').remove() : x.remove(); });
-    var i = q(m, '.mp-tools input'); if (i && !q(m, '.apx-sq')) { var w = document.createElement('label'); w.className = 'ux2-pk-q apx-sq'; w.innerHTML = SRCH; i.parentNode.insertBefore(w, i); w.appendChild(i); i.classList.remove('hx-input'); }
-    /* All / Movable / Immovable above the list */
-    var box = q(m, '.mp-list'), tl = q(m, '.mp-tools'), cat = ''; if (!box || !tl) return;
-    function rows() { return qa(box, 'tr[data-tag]'); } function kind(r) { return txt(r.children[2]); }
-    var seg = document.createElement('div'); seg.className = 'as-seg apx-kind'; seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Asset category');
-    seg.innerHTML = [['', 'All'], ['Movable', 'Movable'], ['Immovable', 'Immovable']].map(function (x) { return '<button type="button" role="tab" data-kind="' + x[0] + '">' + x[1] + ' <b></b></button>'; }).join(''); tl.appendChild(seg);
-    function show() {
-      var l = rows(), n = 0; l.forEach(function (r) { var ok = !cat || kind(r) === cat; r.hidden = !ok; if (ok) n++; });
-      qa(seg, 'button').forEach(function (b) { var k = b.dataset.kind, on = k === cat; b.className = on ? 'on' : ''; b.setAttribute('aria-selected', on); q(b, 'b').textContent = l.filter(function (r) { return !k || kind(r) === k; }).length; });
-      var e = q(box, '.apx-nok'); if (l.length && !n) { if (!e) box.insertAdjacentHTML('beforeend', '<div class="hx-empty apx-nok">No ' + cat.toLowerCase() + ' asset matches.</div>'); } else if (e) e.remove();
-    }
-    seg.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; e.stopPropagation(); cat = b.dataset.kind; var x = q(box, '.apx-nok'); if (x) x.remove(); show(); box.scrollTop = 0; });
-    if (i) i.addEventListener('input', function () { setTimeout(show, 0); }); show(); setTimeout(show, 0);
-  }
-  var mp0 = K.ACTIONS.mpOpen;
-  if (mp0) K.ACTIONS.mpOpen = function () { var r = mp0.apply(this, arguments); if (K.MD) dressPicker(K.MD); return r; };
-  function auPicker() {
-    var ok = window.HXCO && window.HXCO.ok ? window.HXCO.ok : function () { return true; }, pool = (K.DB.assets || []).filter(function (a) { return a.status !== 'Disposed' && a.status !== 'Written Off' && ok(a.company); }), Q = '';
-    K.modal('Select asset', '<div class="mp-tools"><input id="apx-aq" placeholder="Search asset ID, name or serial no." aria-label="Search asset"></div><div class="mp-list" id="apx-al" role="listbox" aria-label="Assets"></div>', '<button class="hx-btn" data-act="mclose">Cancel</button>');
-    var md = K.MD; dressPicker(md); var box = q(md, '#apx-al');
-    function draw() { var nq = (K.norm ? K.norm(Q) : Q.toLowerCase()); box.innerHTML = pickRows(pool.filter(function (a) { return !nq || (K.norm ? K.norm([a.tag, a.desc, a.serial, a.reg, a.type].join(' ')) : [a.tag, a.desc].join(' ').toLowerCase()).indexOf(nq) >= 0; })); }
-    q(md, '#apx-aq').addEventListener('input', function (e) { Q = e.target.value; draw(); });
-    function pick(tr) { var t = tr.dataset.tag; K.closeModal(); setTimeout(function () { K.ACTIONS.auPick({ dataset: { id: t } }); auField(); }, 0); }
-    box.addEventListener('click', function (e) { var tr = e.target.closest('tr[data-tag]'); if (tr) pick(tr); });
-    box.addEventListener('keydown', function (e) { var tr = e.target.closest('tr[data-tag]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(tr); } });
-    draw(); setTimeout(function () { var x = q(md, '#apx-aq'); if (x) x.focus(); }, 30);
-  }
   /* audit form: the asset is chosen with + like the other forms */
   function auField() {
     var o = K.OV, aq = o && q(o, '.au-q'); if (!aq) return;
-    var f = q(aq, '.apx-auf'); if (!f) { aq.insertAdjacentHTML('afterbegin', '<div class="hx-field sl-ppl mp-f apx-auf"><button type="button" class="mp-b" aria-label="Choose asset"><span class="mp-ph">Asset*</span><i aria-hidden="true">+</i></button></div>'); f = q(aq, '.apx-auf'); q(f, 'button').addEventListener('click', function (e) { e.stopPropagation(); auPicker(); }); }
+    var f = q(aq, '.apx-auf');
+    if (!f) {
+      aq.insertAdjacentHTML('afterbegin', '<div class="apx-auf">' + K.field('Asset category', K.sel('auCat', ['Movable', 'Immovable'], '', 'Select'), true) + '<div class="hx-field sl-ppl pk-f off">' + window.SLPeople.field('Asset*', [], 'x', 'x') + '</div></div>');
+      f = q(aq, '.apx-auf'); var s = q(f, 'select'), ok = window.HXCO && window.HXCO.ok ? window.HXCO.ok : function () { return true; }; K.enhance(f);
+      s.addEventListener('change', function (e) { e.stopPropagation(); q(f, '.pk-f').classList.toggle('off', !s.value); K.clearErr(o); });
+      q(f, '.pk-f').addEventListener('click', function (e) {
+        e.stopPropagation(); if (!s.value) return K.setErr(o, 'Asset category', 'Choose the category first');
+        window.HXPICKA({ cat: s.value, list: (K.DB.assets || []).filter(function (a) { return a.status !== 'Disposed' && a.status !== 'Written Off' && ok(a.company); }), done: function (t) { K.ACTIONS.auPick({ dataset: { id: t } }); auField(); } });
+      });
+    }
     var tag = (q(o, 'input[name="tag"]') || {}).value; f.hidden = !!tag;
   }
   /* maintenance form: Vendor as a normal dropdown, with Add new vendor */

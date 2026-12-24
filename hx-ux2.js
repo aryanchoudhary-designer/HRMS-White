@@ -239,11 +239,13 @@
     var body = '<p class="ux2-big"><b>' + money(tot) + '</b><span>spent on this asset' + (a.cost ? ' · ' + (pct > 0 && pct < 1 ? 'under 1' : Math.round(pct)) + '% of the ' + money(a.cost) + ' purchase cost' : '') + '</span></p><div class="ux2-bar"><u style="width:' + Math.min(100, pct) + '%"></u></div>' + stat([['Company paid', money(tot - emps)], ['Employees paid', money(emps)], ['Entries', ms.length]]);
     return card('Cost history', ms.length ? 'Last on ' + fmt(ms[0].date) : 'Nothing spent yet', body, link('ux2Cost', a.tag, 'Full history'));
   }
+  window.HXSPLIT = shareOf; window.HXPAID = paidBy; window.HXDUE = nextDue;
   function assetPage(ov) {
+    var N = window.HXASTHIST || {};
     var tag = ov.dataset.rec; if (!/^AST/.test(tag || '')) return; var a = asset(tag); if (!a) return;
     var cards = qa(ov, '.rec-lc,.rec-low > section').filter(function (s) { return !s.dataset.ux2; }), f = function (re) { return cards.find(function (s) { return re.test(txt(q(s, 'h3'))); }); };
     var w = f(/^(With employees now|Staying here now)$/), c = f(/^Cost so far$/), n = f(/^Next service$/); if (!w && !c && !n) return;
-    [[w, peopleCard], [c, costCard], [n, serviceCard]].forEach(function (x) { if (!x[0]) return; x[0].dataset.ux2 = '1'; x[0].classList.add('ux2-card'); x[0].innerHTML = x[1](a); });
+    [[w, N.people || peopleCard], [c, N.cost || costCard], [n, N.service || serviceCard]].forEach(function (x) { if (!x[0]) return; x[0].dataset.ux2 = '1'; x[0].classList.add('ux2-card'); x[0].innerHTML = x[1](a); });
   }
   /* ---------- Issue and return details: asset card, handover history, return / move-out history ---------- */
   function trnPage(ov) {

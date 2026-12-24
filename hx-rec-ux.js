@@ -262,6 +262,7 @@
     var p = join ? 6 : seld ? 5 : allA && acc ? 4 : allA ? 3 : anyA || c.intDone ? 2 : mine.length || c.status !== 'New' ? 1 : 0;
     if (stop) { p = allA ? 3 : anyA || c.intDone ? 2 : mine.length ? 1 : 0; return p >= 2 ? { k: 'stop', o: o, cs: cs, now: c.status + (c.reason ? ': ' + c.reason : '') } : null; }
     if (p >= 5) return { k: 'sel', o: o, cs: cs, now: cs ? (cs.exception ? 'Onboarding stopped: ' + cs.exception : 'Onboarding: ' + cs.stage) : 'Selected' };
+    if (o && o.apWait) { var ad = ch.filter(function (x) { return x.done; }).length; return { k: 'ready', o: o, cs: cs, now: allA ? 'All approved, submit to move on' : ad ? ad + ' of ' + ch.length + ' approved' : 'Interviews done, send for approval' }; }
     if (p >= 3) return { k: 'offer', o: o, cs: cs, now: p === 4 ? 'Offer accepted, mark as selected' : !o.status ? 'Approved, offer not issued yet' : o.status === 'Declined' ? 'The candidate declined the offer' : 'Offer ' + o.status.toLowerCase() };
     if (p === 2) { var n = ch.find(function (x) { return !x.done; }) || { step: 'HR review', by: 'Sanya Patel (HR)' }; return { k: 'appr', o: o, cs: cs, now: (APN[n.step] || n.step) + ' · ' + shortN(n.by) }; }
     if (p === 1 && !op && done.length) return { k: 'ready', o: o, cs: cs, now: 'Interviews done, send for approval' };
@@ -274,7 +275,7 @@
     var tone = { sel: 'green', stop: 'red', appr: 'amber', offer: 'blue', ready: 'amber' }[x.k];
     var when = (c.history && c.history.length ? c.history[c.history.length - 1].date : c.statusDate) || '';
     var own = v.owner || 'Sanya Patel (HR)', ownS = own.replace(/\s*\(.*\)/, '');
-    var prog = x.k === 'appr' ? [dn / 3, dn + '/3 approved'] : x.k === 'offer' ? [o && o.status === 'Accepted' ? 1 : o && o.status ? .66 : .33, o && o.status ? o.status : 'To issue'] : x.k === 'sel' ? [1, 'Done'] : x.k === 'stop' ? [0, c.status] : [0, 'To send'];
+    var prog = x.k === 'appr' ? [dn / 3, dn + '/3 approved'] : x.k === 'offer' ? [o && o.status === 'Accepted' ? 1 : o && o.status ? .66 : .33, o && o.status ? o.status : 'To issue'] : x.k === 'sel' ? [1, 'Done'] : x.k === 'stop' ? [0, c.status] : dn ? [dn / 3, dn + '/3 approved'] : [0, 'To send'];
     return '<div class="hx-kcard ux-ocard" data-act="offerOpen" data-id="' + c.id + '"><div class="hx-kcard-top"><span class="hx-kdate">' + esc(when ? K.fmt(when) : '') + '</span>' + (n ? '<span class="hx-kt gray">★ ' + (r / n).toFixed(1) + '</span>' : '') + '</div>' +
       '<div class="hx-kwho"><span class="hx-kav">' + ini(K.cname(c)) + '</span><span><span class="hx-kname">' + esc(K.cname(c)) + '</span><span class="hx-krole">' + esc(v.position || v.name || 'Unlinked') + '</span></span></div>' +
       '<div class="hx-ktags"><span class="hx-kt gray">' + esc(v.dept || c.id) + '</span>' + (o && o.salary ? '<span class="hx-kt blue">' + esc(K.money(o.salary)) + '</span>' : (v.site ? '<span class="hx-kt blue">' + esc(String(v.site).split(' ')[0]) + '</span>' : '')) + '<span class="hx-kt ' + tone + '" title="' + esc(x.now) + '">' + esc(x.now) + '</span></div>' +
@@ -353,7 +354,7 @@
   function chips(root) { qa(root, '.hx-chip.c-navy').forEach(function (c) { if (/^\d+ days? left$/.test(c.textContent.trim())) { c.classList.remove('c-navy'); c.classList.add('c-gray'); } }); }
 
   /* ---------- 8. a filled form asks before it closes ---------- */
-  function snap(box) { return qa(box, 'input, select, textarea').filter(function (e) { return e.name || e.dataset.panel != null; }).map(function (e) { return (e.name || 'p:' + e.value) + '=' + (e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value); }).join('\u0001') + '|' + qa(box, '[data-rem-row],[data-cus-row],[data-leg],[data-fam]').length; }
+  function snap(box) { return qa(box, 'input, select, textarea').filter(function (e) { return e.name !== 'uxOpenings' && (e.name || e.dataset.panel != null); }).map(function (e) { return (e.name || 'p:' + e.value) + '=' + (e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value); }).join('\u0001') + '|' + qa(box, '[data-rem-row],[data-cus-row],[data-leg],[data-fam]').length; }
   function isForm(box) { var f = q(box, '.hx-drawer-f, .hx-mf'); return !!f && !!q(f, '.hx-btn.pri') && qa(q(box, '.hx-drawer-b') || box, 'input:not([type=hidden]), select, textarea').length > 0; }
   function arm(box) { if (box.dataset.uxSnap != null) return; setTimeout(function () { if (document.contains(box) && isForm(box)) box.dataset.uxSnap = snap(box); }, 250); }
   function dirty(box) { return box && box.dataset.uxSnap != null && document.contains(box) && snap(box) !== box.dataset.uxSnap; }

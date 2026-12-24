@@ -6251,12 +6251,18 @@ async function fill(pg, file) {
   await pg.exec("create table if not exists __hrms_white_ready (at timestamptz default now())");
 }
 /* sample data added on top of hrms-data.json, once per version, also in a database that already exists */
-async function fillExtra(pg) {
+async function fillExtra(pg, file) {
   let src;
-  try { src = JSON.parse(await text("hrms-extra.json", "Adding sample data")); } catch { return; }
+  try { src = JSON.parse(await text(file, "Adding sample data")); } catch { return; }
   const mark = "__hrms_extra_v" + (Number(src.version) || 1);
   const has = await pg.query("select 1 from information_schema.tables where table_name = $1", [mark]);
   if (has.rows.length) return;
+  /* a company somebody already made under the same name is left alone, with everything under it */
+  if (src.data.companies) {
+    const cos = objects(src.data.companies), old = await pg.query("select id, lower(trim(name)) as n from companies");
+    const skip = new Set(cos.filter((c2) => old.rows.some((o2) => o2.id !== c2.id && o2.n === c2.name.toLowerCase())).map((c2) => c2.id));
+    if (skip.size) for (const d of Object.values(src.data)) d.r = d.r.filter((row) => !row.some((v3) => skip.has(v3)));
+  }
   try {
     await pg.exec("set session_replication_role = replica");
     for (const t of src.tables || []) {
@@ -6288,7 +6294,8 @@ var ready = (async () => {
   }
   const done = await pg.query("select 1 from information_schema.tables where table_name = '__hrms_white_ready'");
   if (!done.rows.length) await fill(pg, dataFile());
-  await fillExtra(pg);
+  await fillExtra(pg, "hrms-extra.json");
+  await fillExtra(pg, "hrms-extra2.json");
   globalThis.__hrmsPg = singleConnectionTransactions(pg);
   say("Starting HRMS");
   const mod = await within(import(here("hrms-backend.js")), 18e4);

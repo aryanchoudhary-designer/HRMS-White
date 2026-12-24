@@ -336,7 +336,7 @@
     if (!ok) return; if (FF.n < 2) return ffStep(FF.n + 1);
     var i = FF.i, c = K.cand(i.cand), day = K.iso(K.today()), nf = { by: i.panel[0], r: FF.r.slice(), remarks: f.remarks.trim(), rec: f.rec, expSal: f.expSal, notice: f.notice, signBy: ffChosen().map(function (e) { return { id: e.id, name: e.name, dept: e.dept, designation: e.designation }; }), sign: ffChosen().map(function (e) { return e.name; }).join(', '), date: FF.edit ? i.feedback[0].date : day, file: f.att };
     if (FF.edit) { nf.edited = day; i.feedback[0] = nf; } else { i.feedback.push(nf); i.status = 'Completed'; }
-    if (c) c.history.push({ date: day, text: i.round + (FF.edit ? ' feedback edited: ' : ' feedback: ') + f.rec }); K.audit((FF.edit ? 'Edited feedback on ' : 'Feedback on ') + i.id); var ed = FF.edit; K.closeOverlay(); K.save(); K.render(); if (BK) BK.stay = 1; else interview(i); K.toast(ed ? 'Feedback updated' : 'Feedback submitted');
+    if (c) c.history.push({ date: day, text: i.round + (FF.edit ? ' feedback edited: ' : ' feedback: ') + f.rec }); K.audit((FF.edit ? 'Edited feedback on ' : 'Feedback on ') + i.id); var ed = FF.edit; K.closeOverlay(); K.save(); K.render(); interview(i); K.toast(ed ? 'Feedback updated' : 'Feedback submitted');
   };
   function feedback(i) {
     K.drawer('Interview feedback', '', fbHtml(i), '<button class="hx-btn" data-act="close">Close</button>');
@@ -393,6 +393,7 @@
     else if (p === 4) { now = 'Offer accepted'; nx = 'Mark as selected to open the onboarding case.'; acts = [['offerToSelect', 'Mark as selected']]; }
     else if (p === 5) { now = cs ? cs.exception ? 'Onboarding stopped: ' + cs.exception : 'Onboarding: ' + cs.stage : 'Selected'; nx = cs ? 'Documents, visa, ticket and arrival are handled in Onboarding.' : ''; acts = cs ? [['openCaseFromCand', 'Open onboarding', cs.id]] : []; }
     else { now = w + ' has joined as an employee'; nx = c.empId ? 'Employee ID ' + c.empId : ''; }
+    if (o && o.apWait && !stop && (p === 2 || p === 3)) { if (allA) { now = 'All approved, not submitted yet'; nx = 'Press Submit in Send for approval to move on.'; } acts = [['jrAppr', allA ? 'Submit approval' : 'Continue approval']]; }
     return { p: p, done: done, stop: stop, now: now, nx: nx, acts: acts, mine: mine, o: o, cs: cs, na: na, nr: nr };
   }
   function mk0() { return [['HR review', 'Sanya Patel (HR)'], ['Technical panel', 'Neha Gupta (Tech panel)'], ['Final management', 'Abhinav Sir (Mgmt)']].map(function (x) { return { step: x[0], by: x[1], done: false }; }); }
@@ -481,25 +482,15 @@
   A.intResB = function (b) { K.closeModal(); intForm(intBy(b.dataset.id)); };
   A.intCancelB = function (b) { var x = intBy(b.dataset.id), c = K.cand(x.cand); K.closeModal(); K.confirmBox('Cancel the ' + x.round + ' interview?', K.cname(c) + "'s interview on " + time(x) + ' will be cancelled. A new round can then be scheduled.', 'Cancel interview', function () { x.status = 'Cancelled'; c.history.push({ date: K.iso(K.today()), text: x.round + ' interview cancelled' }); K.audit('Cancelled ' + x.id); redraw(c); K.toast('Interview cancelled'); }, true); };
   A.intFbEdit = function (b) { fbForm(intBy(b.dataset.id || (K.OV && K.OV.dataset.rec)), true); };
-  /* forms opened from a details page open over it: the page stays behind and comes back after Cancel; after saving a new interview its own page opens */
-  var BK = null;
-  function overPage(open) {
-    var keep = K.OV && K.OV.classList.contains('sl-page') ? K.OV : null; open(); var form = K.OV; if (!keep || !form || form === keep) return;
-    document.body.insertBefore(keep, form); var me = BK = { el: keep, rec: keep.dataset.rec, cid: (keep.querySelector('.hx-drawer-f [data-id]') || {}).dataset ? keep.querySelector('.hx-drawer-f [data-id]').dataset.id : '' };
-    var mo = new MutationObserver(function () {
-      if (document.contains(form)) return; mo.disconnect(); if (BK === me) BK = null; keep.remove(); if (me.stay && K.OV && document.contains(K.OV)) return;
-      if (me.go) return interview(intBy(me.go)); var r = me.rec || '';
-      if (r === 'OFFER') { var oc = K.cand(me.cid) || K.DB.candidates.find(function (c) { return c.id === me.cid; }); if (oc) offerView(oc); } else if (/^INT/.test(r)) interview(intBy(r)); else if (/^CAN/.test(r)) candPage(r);
-    });
-    mo.observe(document.body, { childList: true });
-  }
+  /* forms opened from a details page open over it: the page stays behind and comes back after Cancel and after saving */
+  function overPage(open) { open(); } /* hx.js keeps the page behind every form */
   var oldIS = A.intSave;
   A.intSave = function (b) {
     var ov = K.OV, id = (ov.querySelector('[name="cand"]') || {}).value, ed = K.UI.intEditing, op = !ed && id && openInt(id); if (op) { K.setErr(ov, 'Candidate', 'This candidate already has the ' + op.round + ' interview scheduled'); K.toast('Finish or cancel the scheduled interview first', true); return; }
     var rd = (ov.querySelector('[name="round"]') || {}).value, dd = ov.querySelector('[name="atd"]'), tt = ov.querySelector('[name="att"]'), ok = true;
     if (dd && tt) { if (!dd.value) { K.setErr(ov, 'Date', 'Choose the date'); ok = false; } if (!tt.value) { K.setErr(ov, 'Time', 'Choose the time'); ok = false; } ov.querySelector('[name="at"]').value = dd.value && tt.value ? dd.value + 'T' + tt.value : ''; }
     if (!rd) { K.setErr(ov, 'Round', 'Choose the round'); ok = false; } if (!ok) return;
-    var n = K.DB.interviews.length; oldIS(b); if (!ed && K.DB.interviews.length > n && BK) BK.go = K.DB.interviews[K.DB.interviews.length - 1].id;
+    oldIS(b);
   };
   function intForm0(i, candId) {
     var x = i || { cand: candId || '', round: '', panel: [], at: '', mode: 'In person', loc: '' }, c = K.cand(x.cand), fix = !!(i || c), G = '<div class="hx-grid2">';
@@ -600,7 +591,7 @@
   function ap(o) { var a = appr(o); return chip(a, a === 'Approved' ? 'c-green' : a === 'In progress' ? 'c-amber' : 'c-gray'); }
   /* Decision and offer: four stages in order. Every candidate sits in the stage they are in, with the one button for the next step */
   var OS = [['ready', 'Send for approval', 'Interviews are over. Send the candidate for approval to start the decision.'], ['appr', 'Approval', 'HR, technical and management approve one after another.'], ['offer', 'Offer', 'All approvals are done. Issue the offer and record the reply.'], ['sel', 'Selected', 'Offer accepted and selected. Onboarding takes it from here.']];
-  function osOf(c) { var j = jr(c); if (j.stop) return j.p >= 2 ? 'stop' : ''; if (j.p >= 5) return 'sel'; if (j.p >= 3) return 'offer'; if (j.p === 2) return 'appr'; return j.p === 1 && j.acts.some(function (a) { return a[0] === 'jrAppr'; }) && j.mine.some(function (i) { return i.status === 'Completed'; }) ? 'ready' : ''; }
+  function osOf(c) { var j = jr(c); if (j.stop) return j.p >= 2 ? 'stop' : ''; if (j.p >= 5) return 'sel'; if (j.o && j.o.apWait) return 'ready'; if (j.p >= 3) return 'offer'; if (j.p === 2) return 'appr'; return j.p === 1 && j.acts.some(function (a) { return a[0] === 'jrAppr'; }) && j.mine.some(function (i) { return i.status === 'Completed'; }) ? 'ready' : ''; }
   A.rlOs = function (b) { IL.ot = b.dataset.v; K.render(); };
   function offerList() {
     var base = K.DB.candidates.filter(function (c) { return CO.cand(c) && osOf(c) && fbOk(c); }), cnt = {}; base.forEach(function (c) { var k = osOf(c); cnt[k] = (cnt[k] || 0) + 1; });
