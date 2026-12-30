@@ -1,0 +1,13 @@
+/* One look for every dropdown list (hx-dd.js marks the parts): plain names, the chosen one in a soft pill, the arrow turns up while the list is open */
+.hx.hx.hx-ddm,.hx.hx.hx-menu.dd-pick,.apx-pop{border:1px solid #e8ecf6;border-radius:20px;padding:8px;background:#fff;box-shadow:0 6px 20px rgba(37,53,85,.16)}
+.hx.hx.hx-ddm{max-height:256px;scrollbar-width:thin;scrollbar-color:#c5d3ea transparent}
+.hx.hx.hx-ddm button,.hx.hx.hx-menu.dd-pick button,.apx-pop .apx-pop-l button{height:36px;margin:0 0 2px;padding:0 10px;border-radius:999px;font-size:14px;line-height:20px;font-weight:500;letter-spacing:0;color:#3d3d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hx.hx.hx-ddm button:last-child,.hx.hx.hx-menu.dd-pick button:last-child{margin-bottom:0}
+.apx-pop .apx-pop-l{gap:0}
+.hx.hx.hx-menu.dd-pick{min-width:0;max-height:min(320px,calc(100vh - 16px));overflow:auto}
+:is(.hx.hx.hx-ddm,.hx.hx.hx-menu.dd-pick,.apx-pop .apx-pop-l) button:hover{background:#f3f5fa}
+:is(.hx.hx.hx-ddm,.hx.hx.hx-menu.dd-pick,.apx-pop .apx-pop-l) button:is(.on,.on:hover){background:#e8ecf6;color:#253555}
+:is(.hx.hx.hx-ddm,.hx.hx.hx-menu.dd-pick,.apx-pop .apx-pop-l) button:focus-visible{outline:2px solid #4672b1;outline-offset:-2px}
+/* the button while its list is open */
+[data-dd-open][data-dd-open][data-dd-open]{border-color:#345995!important}
+[data-dd-up]>*{transform:rotate(180deg);transform-origin:center;transform-box:view-box}

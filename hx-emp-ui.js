@@ -136,6 +136,9 @@
 
   /* ---------- the exchange-rate chip in the header sits on the right, next to the company menu ---------- */
   function rateChip() {
+    /* page header: rate, then the company menu on the right (hx-emp-ui.css) */
+    var cb = document.querySelector('main .apx-cos .apx-cob, main .apx-cos2 .apx-cob'), cr = cb && cb.getBoundingClientRect(), rs = document.documentElement.style;
+    if (cr && cr.width) [['--hx-rr', Math.round(innerWidth - cr.left + 12) + 'px'], ['--hx-rt', Math.round(cr.top + cr.height / 2 - 16) + 'px'], ['--hx-rw', Math.round(cr.width + 24) + 'px']].forEach(function (x) { if (rs.getPropertyValue(x[0]) !== x[1]) rs.setProperty(x[0], x[1]); });
     var hit = qa(document, 'div,span,section').filter(function (x) { var r = x.getBoundingClientRect(); return r.width && r.top < 90 && r.height < 70 && /^\s*Rate(?![a-z])/.test(x.textContent) && /LRD/.test(x.textContent) && !x.closest('.hx'); });
     var e = hit.filter(function (x) { return !hit.some(function (y) { return y !== x && x.contains(y); }); })[0];
     if (!e) return; while (e.parentElement && e.parentElement.textContent.trim() === e.textContent.trim() && e.parentElement.getBoundingClientRect().width - e.getBoundingClientRect().width < 8) e = e.parentElement;

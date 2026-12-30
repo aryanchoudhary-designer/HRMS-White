@@ -570,7 +570,7 @@
     var dep = pos && pos.parentElement && pos.parentElement.previousElementSibling && q(pos.parentElement.previousElementSibling, 'button[aria-haspopup="menu"]');
     if (dep && dep.closest('[data-apx-co]')) dep = null;
     if (!dep) dep = qa(document, 'button[aria-haspopup="menu"]').find(function (b) { return txt(b) === 'All Department' && !b.closest('[data-apx-co]') && !b.closest('.hx') && b.getBoundingClientRect().width; });
-    if (dep) {
+    if (dep && !/^#\/payroll(\/|\?|$)/.test(location.hash)) { /* Payroll keeps the company menu at the top right, beside the rate */
       var dw = dep.parentElement, mine = dw.parentElement.querySelector(':scope > [data-apx-co]');
       qa(document, '[data-apx-co]').forEach(function (x) { if (x !== mine) x.remove(); });
       if (!mine) { mine = makeCo(dw); dw.parentElement.insertBefore(mine, dw); }

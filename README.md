@@ -35,7 +35,7 @@ Without it the database can't start, sign-in fails and the login page shows.
 | `hrms-extra.json`, `hrms-extra2.json` | Extra demo data loaded next to `hrms-data.json` (the second one adds 3 companies with their branches and departments) |
 | `hx-org.js`, `hx-org.css` | Settings > HRMS Masters > Organization Chart |
 | `hx.js`, `hx.css`, `hx-*.js/.css` | Recruitment, Onboarding, Assets, Admin Expenses, Facilities, Calendar, Contact book, Employees bars and company menus |
-| `hx-pay.*`, `hx-paydash.*`, `hx-sel.*`, `hx-files.*`, `hx-tree.js` | Payroll dashboard, selection bar, document menus and the department lists |
+| `hx-pay.*`, `hx-paydash.*`, `hx-sel.*`, `hx-files.*`, `hx-tree.js`, `hx-dd.*` | Dropdown lists, payroll dashboard, selection bar, document menus and the department lists |
 | `ui-pattern.js/.css`, `add-employee.js` | Shared UI layer and the Add Employee form |
 
 

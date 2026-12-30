@@ -13,3 +13,9 @@
 .mg-x{display:flex;flex-direction:column;min-width:0}
 .mg-x b{font-size:13px;line-height:18px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mg-x small{font-size:11px;line-height:14px;color:#6d6d6d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* page header: no site menu; the rate sits left of the company menu */
+main .shrink-0.px-3 [class*="w-[160px]"]:has(button[aria-haspopup]),main .shrink-0.px-3 [class*="w-[240px]"]:has(button[aria-haspopup]){display:none!important}
+main .shrink-0.px-3:has(>div>[aria-label^="Exchange rate"]){position:relative}main .shrink-0.px-3>div:has(>[aria-label^="Exchange rate"]){position:absolute;right:var(--hx-rw,224px);top:50%;transform:translateY(-50%)}
+main .hx-pay-rate{position:fixed;z-index:4;margin:0;right:var(--hx-rr,252px);top:var(--hx-rt,102px)}
+main .shrink-0.px-3:not(:has(>div>[aria-label^="Exchange rate"])):has([class*="w-[160px]"]) .apx-cos{right:-12px}
+main .hx-pay-rate>div>div{background:#f4f6fb}main .hx-pay-rate>div>div>span:first-child{background:#fff}

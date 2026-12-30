@@ -56,3 +56,5 @@
 .pdx-k>div{transition:border-color .15s}.pdx-k>div.hov{border-color:#9fb3d9}.pdx-k>div:focus-visible{outline:2px solid #4672b1;outline-offset:1px}
 @media(max-width:1300px){.pdx .pdx-k small{display:none}}
 .pdx .pdx-ls li{flex-basis:44px;font-size:13px}
+/* parts with no amount: named, but with no colour, as they have no slice */
+.pdx-ring li.z :is(span,b){font-weight:500;color:#6d6d6d}.pdx-ring li.z i{visibility:hidden}
