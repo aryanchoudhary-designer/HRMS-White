@@ -904,3 +904,37 @@ body:has(.hx-host) header .w-\[240px\]{display:none}
 .rec-th .as-lnk+.as-lnk{margin-left:10px}
 .ex-rcw{grid-column:1/-1}.ex-rcw>.hx-sub{margin:0 0 6px}.ex-rc{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--sl-line);border-radius:999px;background:#fff}.ex-rc label{position:relative;cursor:pointer}.ex-rc input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}.ex-rc span{display:block;padding:7px 18px;border-radius:999px;font-size:13px;color:var(--sl-ink)}.ex-rc input:checked+span{background:var(--sl-navy);color:#fff}.ex-rc input:focus-visible+span{outline:2px solid var(--sl-navy);outline-offset:2px}
 #ex-rcf{grid-column:1/-1}#ex-rcf:empty{display:none}
+
+/* status of a stage or a task that does not apply: outlined, so it is not read as pending */
+.hx .hx-chip.c-na{background:#fff;color:#475569;box-shadow:inset 0 0 0 1px #94a3b8}
+/* onboarding case: every stage, open in any order */
+.cpx-stg{display:flex;flex-direction:column;gap:8px;padding:12px 16px}
+.cpx-pg{display:flex;align-items:center;gap:10px;font-size:12px;line-height:16px;font-weight:500;color:#3d3d3d}
+.cpx-pg i{width:120px;height:6px;border-radius:999px;background:#e8ecf6;overflow:hidden}.cpx-pg u{display:block;height:100%;border-radius:999px;background:#07872b}
+.cpx-sl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.cpx-sl button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:10px 12px;border:1px solid #e8ecf6;border-radius:16px;background:#fff;font-family:inherit;text-align:left;cursor:pointer}
+.cpx-sl button:hover:not(:disabled){background:#f4f6fb}
+.cpx-sl button:focus-visible{outline:2px solid #253555;outline-offset:2px}
+.cpx-sl button.at{border-color:#253555}
+.cpx-sl button.na{background:#fafbfd}
+.cpx-sl button:disabled{cursor:default;opacity:.6}
+.cpx-sl b{font-size:14px;line-height:20px;font-weight:500;color:#3d3d3d;overflow-wrap:anywhere}
+.cpx-sf{display:flex;flex-direction:column;gap:12px}.cpx-sf[hidden]{display:none}
+.cpx-alb{margin-top:8px}
+.cpx-lr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:1280px){.cpx-sl{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.cpx-sl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Offer Accepted fits in the hiring progress list */
+.hx .rec-fun button{grid-template-columns:92px minmax(0,1fr) 24px 40px}
+.si-rds{display:flex;flex-direction:column;gap:12px}
+/* a popup closed with the cross on top */
+.hx-modal-wrap.hx .hx-mh:has(>.hx-x){padding-left:28px;padding-right:28px}
+.hx-modal-wrap.hx .hx-mh .hx-x{position:absolute;right:-6px;top:-2px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:20px}
+.hx-modal-wrap.sl-cf .hx-mh{position:static}.hx-modal-wrap.sl-cf .hx-modal{position:relative}.hx-modal-wrap.hx.sl-cf .hx-mh .hx-x{right:16px;top:16px}
+.hx-modal-wrap .hx-mh .hx-x:hover{background:#f4f6fb}.hx-modal-wrap .hx-mh .hx-x:focus-visible{outline:2px solid #253555;outline-offset:1px}
+.hx-modal-wrap .hx-mf:not(:has(*)){display:none}
+/* documents as detail tiles */
+.sl-main.full .rec-docs.dt{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rec-docs.dt>div{padding:8px;gap:8px}.rec-docs.dt span b,.rec-docs.dt span b.hxf-a{color:var(--sl-ink);text-decoration:none}.rec-docs.dt span b.hxf-a:hover{text-decoration:underline}
+.rec-docs .dt-m{width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--sl-navy);display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}.rec-docs .dt-m:hover{background:#fff}.rec-docs .dt-m:focus-visible{outline:2px solid #253555}

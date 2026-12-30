@@ -397,6 +397,7 @@
   /* ---------- the dock: Calendar and Contact book after Admin Expenses ---------- */
   var DOCK = [['calendar', 'Calendar', 'M4 6h16v14H4zM8 3v4M16 3v4M4 10h16M8 14h2M14 14h2M8 17h2', 'M4 6h16v14H4Z', 'M4 10h16M8 3v4M16 3v4', ''],
     ['contact-book', 'Contact book', 'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 7h3M3 12h3M3 17h3M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9 16c.5-1.6 1.6-2.5 3-2.5s2.5.9 3 2.5', 'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z', 'M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM9 16c.5-1.6 1.6-2.5 3-2.5s2.5.9 3 2.5', 'M3 7h3M3 12h3M3 17h3']];
+  DOCK.push(['increments', 'Salary Increment & Performance', 'M4 19h16M6 15l4-4 3 3 6-7M14 7h5v5', '', '', 'M4 19h16M6 15l4-4 3 3 6-7M14 7h5v5', 'payroll']);
   var TIP = null;
   function dock() {
     try {
@@ -404,6 +405,7 @@
       var tpl = root.querySelector('[data-hx-item="admin-expenses"]'); if (!tpl) return;
       var cur = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0], after = tpl;
       DOCK.forEach(function (d) {
+        if (d[6]) { after = [].find.call(root.querySelectorAll('button'), function (b) { return /payroll/i.test(b.getAttribute('aria-label') || b.title || ''); }) || after; while (after && after.parentElement !== tpl.parentElement && after.parentElement) after = after.parentElement; }
         var el = root.querySelector('[data-hx-item="' + d[0] + '"]');
         if (!el) {
           el = tpl.cloneNode(true); el.setAttribute('data-hx-item', d[0]);
@@ -416,7 +418,7 @@
           el.addEventListener('mouseleave', hideTip);
         }
         if (el.previousElementSibling !== after) after.after(el);
-        after = el; var bb = el.tagName === 'BUTTON' ? el : el.querySelector('button'); if (bb) bb.classList.toggle('hx-on', d[0] === cur);
+        after = el; var bb = el.tagName === 'BUTTON' ? el : el.querySelector('button'); if (bb) bb.classList.toggle('hx-on', d[0] === cur); if (d[6]) { var pb = [].find.call(root.querySelectorAll('button'), function (x) { return /payroll/i.test(x.getAttribute('aria-label') || x.title || ''); }); if (pb) pb.classList.toggle('py-on', cur === 'payroll-dashboard'); }
       });
     } catch (e) { console.error('[Calendar dock]', e); }
   }

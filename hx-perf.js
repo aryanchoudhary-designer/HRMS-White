@@ -9,7 +9,8 @@
   function keep() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) {} }
   function q(r, s) { return r && r.querySelector(s); } function qa(r, s) { return r ? [].slice.call(r.querySelectorAll(s)) : []; }
   function txt(n) { return n ? n.textContent.trim() : ''; }
-  function usd(n) { return n === '' || n == null || isNaN(+n) ? '-' : K.money(Math.round(+n * 100) / 100); }
+  var CUR = 'USD'; /* currency of the open employee's salary */
+  function usd(n) { return n === '' || n == null || isNaN(+n) ? '-' : K.money(Math.round(+n * 100) / 100, CUR); }
   function today() { return K.iso(K.today()); }
   function fmt(d) { return d ? K.fmt(d) : '-'; }
   var CRIT = ['Job knowledge', 'Quality of work', 'Productivity', 'Attendance and punctuality', 'Teamwork', 'Communication', 'Initiative'];
@@ -41,12 +42,12 @@
     if (PAY[w.pid] != null) return done && done(PAY[w.pid]);
     PAY[w.pid] = 'busy';
     api.get('payroll/employees/' + encodeURIComponent(w.pid) + '/summary?year=' + new Date().getFullYear()).then(function (x) {
-      var v = x && (+x.basicSalary || 0); PAY[w.pid] = v || 0;
+      var v = x && (+x.basicSalary || 0); PAY[w.pid] = v || 0; if (v) { var rr = rec(w); rr.now = v; rr.ccy = x.currency || 'USD'; keep(); if (WHO && WHO.key === w.key) CUR = rr.ccy; }
       var r = rec(w); if (v && !r.hikes.length && +r.base !== v) { r.base = v; keep(); }
       if (done) done(PAY[w.pid]);
     }).catch(function () { PAY[w.pid] = 0; });
   }
-  function cur(r) { return r.hikes.length ? +r.hikes[r.hikes.length - 1].to : +r.base || 0; }
+  function cur(r) { if (r.now) return +r.now; return r.hikes.length ? +r.hikes[r.hikes.length - 1].to : +r.base || 0; }
   function avg(l) { var d = (l || []).filter(Boolean); return d.length ? d.reduce(function (a, b) { return a + b; }, 0) / d.length : 0; }
   function tone(s) { return s >= 4.5 ? 'c-green' : s >= 3.5 ? 'c-blue' : s >= 2.5 ? 'c-amber' : 'c-red'; }
 
@@ -55,12 +56,12 @@
   var TAB = 'rev';
   function panel() {
     var w = who(); if (!w) return '<div class="hx-sec-h"><p class="hx-sec-t">Performance &amp; Salary</p></div><div class="hx-sec-b"><p class="cpx-none">Open an employee first.</p></div>';
-    var r = rec(w), now = cur(r), first = +r.base || (r.hikes[0] && +r.hikes[0].from) || 0, last = r.hikes[r.hikes.length - 1], rv = r.reviews.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    CUR = rec(w).ccy || 'USD'; var r = rec(w), now = cur(r), first = +r.base || (r.hikes[0] && +r.hikes[0].from) || 0, last = r.hikes[r.hikes.length - 1], rv = r.reviews.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     var grow = first && now ? Math.round((now - first) / first * 1000) / 10 : 0, lr = rv[0];
     var kp = [['Current salary', now ? usd(now) + ' / month' : 'Not set'], ['Increments so far', r.hikes.length + (r.hikes.length === 1 ? ' time' : ' times')], ['Last increment', last ? fmt(last.date) + ' · ' + (last.pct >= 0 ? '+' : '') + last.pct + '%' : 'None yet'], ['Growth since start', first ? (grow >= 0 ? '+' : '') + grow + '%' : '-'], ['Last review', lr ? fmt(lr.date) + ' · ★ ' + lr.score.toFixed(1) : 'None yet']];
     /* both histories use the same card */
     var hikes = r.hikes.map(function (h, i) {
-      var up = h.pct >= 0; return window.HXHC({ ic: up ? 'up' : 'down', date: h.eff, tone: up ? 'green' : 'red', title: usd(h.from) + ' → ' + usd(h.to), sub: h.reason || 'Salary increment', chip: '<span class="hx-chip ' + (up ? 'c-green' : 'c-red') + '">' + (up ? '+' : '') + h.pct + '%</span>', edit: i === r.hikes.length - 1 ? 'data-pf="hikeEdit" data-i="' + i + '"' : '',
+      var up = h.pct >= 0; return window.HXHC({ ic: up ? 'up' : 'down', date: h.eff, tone: up ? 'green' : 'red', title: usd(h.from) + ' → ' + usd(h.to), sub: (h.reason || 'Salary increment') + (h.wait ? ' · starts on ' + fmt(h.eff) : ''), chip: (h.wait ? '<span class="hx-chip c-amber">Scheduled</span> ' : '') + '<span class="hx-chip ' + (up ? 'c-green' : 'c-red') + '">' + (up ? '+' : '') + h.pct + '%</span>', edit: i === r.hikes.length - 1 ? 'data-pf="hikeEdit" data-i="' + i + '"' : '',
         facts: [['Increment', (up ? '+' : '') + usd(h.amt) + ' / month'], ['Given with', h.review ? 'Review ' + h.review : 'Direct increment'], ['Entered by', h.by || 'Sanya Patel (HR)'], ['Entered on', fmt(h.date)]] });
     }).reverse();
     if (hikes.length && first) hikes.push(window.HXHC({ ic: 'dot', tone: 'gray', title: 'Starting salary', sub: 'Before the first increment', amt: usd(first) }));
@@ -74,15 +75,22 @@
       '<div class="as-seg pf-seg" role="tablist" aria-label="History">' + [['rev', 'Performance reviews', rv.length], ['pay', 'Salary increments', r.hikes.length]].map(function (x) { var on = (x[0] === 'pay') === pay; return '<button type="button" role="tab" data-pf="tab" data-v="' + x[0] + '" aria-selected="' + on + '" class="' + (on ? 'on' : '') + '">' + x[1] + ' <b>' + x[2] + '</b></button>'; }).join('') + '</div>' +
       (list.length ? '<div class="pf-cl">' + list.join('') + '</div>' : '<p class="cpx-none">' + (pay ? 'No increment yet. Increments given with a review, or directly with Salary increment, show here.' : 'No review yet. Use + Performance review to add the first one.') + '</p>') + '</div>';
   }
+  /* an increment changes the salary in Payroll from its date; a later date waits as Scheduled. h empty: back to the old salary */
+  function pay(w, r, h, from) {
+    if (!w.pid || !window.HXPAY) return; var due = !h || !h.eff || h.eff <= today(); if (h) { var was = h.paid; h.wait = !due; h.paid = due; if (!due && !was) { keep(); return; } }
+    var to = due && h ? h.to : from; if (due || (h && was)) r.now = to; keep(); PAY[w.pid] = to;
+    window.HXPAY.set(w.pid, to).then(function () { draw(); }, function (e) { K.toast('The salary in Payroll was not changed: ' + (e && e.message || e), true); });
+  }
+  window.HXPERFX = { all: function () { return ST; }, keep: keep, crit: CRIT, word: WORD, tone: tone, rec: function (pid) { return ST[pid] || (ST[pid] = { base: '', reviews: [], hikes: [] }); }, seen: function (pid, v) { PAY[pid] = v; } };
   function draw() { if (P.el) { P.el.innerHTML = P.kind === 'orient' ? orientPanel() : panel(); } }
 
   /* ---------- the salary increment part, used by both forms ---------- */
   function hikeHtml(r, h) {
     h = h || {}; var now = h.from != null ? +h.from : cur(r), mode = h.type || 'pct', G = '<div class="hx-grid2">';
-    return (now ? '' : field('Current salary (USD per month)', inp('pfBase', '', 'number', 'min="0"'), true)) +
+    return (now ? '' : '<p class="cpx-none">No salary is set for this employee. Add it in Salary &amp; Payroll first.</p>') +
       '<div class="pf-cur"><span>Current salary</span><b data-pf-cur>' + (now ? usd(now) : '-') + '</b></div>' +
       '<div class="pf-mode" role="radiogroup" aria-label="Increment by"><label class="hx-check"><input type="radio" name="pfMode" value="pct"' + (mode === 'pct' ? ' checked' : '') + '> By percentage</label><label class="hx-check"><input type="radio" name="pfMode" value="amt"' + (mode === 'amt' ? ' checked' : '') + '> By amount</label></div>' +
-      G + field('Increment (%)', inp('pfPct', h.type === 'pct' ? h.pct : '', 'number', 'step="0.1"'), mode === 'pct') + field('Increment amount (USD)', inp('pfAmt', h.type === 'amt' ? h.amt : '', 'number', 'step="0.01"'), mode === 'amt') + '</div>' +
+      G + field('Increment (%)', inp('pfPct', h.type === 'pct' ? h.pct : '', 'number', 'step="0.1"'), mode === 'pct') + K.payField('Increment amount', 'pfAmt', h.type === 'amt' ? h.amt : '', CUR, mode === 'amt', 'step="0.01"').replace(' data-cur>', '>') + '</div>' +
       '<div class="pf-new"><span>New salary</span><b data-pf-new>' + (h.to ? usd(h.to) : '-') + '</b><em data-pf-diff></em></div>' +
       G + field('Effective from', inp('pfEff', h.eff || today(), 'date'), true) + field('Reason', sel('pfReason', ['Annual increment', 'Performance', 'Promotion', 'Market correction', 'Probation completed', 'Other'], h.reason || 'Performance', 'Select')) + '</div>';
   }
@@ -131,15 +139,15 @@
     var hk = null;
     if (RF.n === 2) {
       if (!f.rvRec) bad('Recommendation', 'Required');
-      if (q(md, '[name="rvHike"]').checked) { hk = hikeCalc(q(md, '.pf-hk'), RF.rec, (RF.e.id && RF.rec.hikes.find(function (h) { return h.review === RF.e.id; }) || {}).from); if (!hk.base) bad('Current salary (USD per month)', 'Enter the current salary'); if (!hk.filled) bad(hk.mode === 'pct' ? 'Increment (%)' : 'Increment amount (USD)', 'Required'); if (!f.pfEff) bad('Effective from', 'Required'); }
+      if (q(md, '[name="rvHike"]').checked) { hk = hikeCalc(q(md, '.pf-hk'), RF.rec, (RF.e.id && RF.rec.hikes.find(function (h) { return h.review === RF.e.id; }) || {}).from); if (!hk.base) { K.toast('Set the salary in Salary & Payroll first', true); ok = false; } if (!hk.filled) bad(hk.mode === 'pct' ? 'Increment (%)' : 'Increment amount', 'Required'); if (!f.pfEff) bad('Effective from', 'Required'); }
     }
     if (!ok) return; if (RF.n < 2) return rvStep(RF.n + 1);
     var r = RF.rec, e = RF.e, isNew = !e.id, x = isNew ? { id: 'REV-' + String(r.reviews.length + 1).padStart(3, '0') } : e;
     Object.assign(x, { type: f.rvType, reviewer: f.rvBy, from: f.rvFrom, to: f.rvTo, goals: f.rvGoals, r: RF.r.slice(), score: avg(RF.r), good: f.rvGood, improve: f.rvImprove, next: f.rvNext, rec: f.rvRec, date: isNew ? today() : x.date || today() });
     if (isNew) r.reviews.push(x);
     var oldI = r.hikes.findIndex(function (h) { return h.review === x.id; });
-    if (hk) { if (!r.base && !r.hikes.length) r.base = hk.base; var h = { date: oldI >= 0 ? r.hikes[oldI].date : today(), eff: f.pfEff, from: hk.base, to: hk.to, pct: hk.pct, amt: hk.amt, type: hk.mode, reason: f.pfReason || 'Performance', review: x.id, by: f.rvBy }; if (oldI >= 0) r.hikes[oldI] = h; else r.hikes.push(h); x.hike = { pct: hk.pct, amt: hk.amt }; }
-    else if (oldI >= 0 && oldI === r.hikes.length - 1) { r.hikes.splice(oldI, 1); x.hike = null; } else if (oldI < 0) x.hike = null;
+    if (hk) { if (!r.base && !r.hikes.length) r.base = hk.base; var h = { date: oldI >= 0 ? r.hikes[oldI].date : today(), eff: f.pfEff, from: hk.base, to: hk.to, pct: hk.pct, amt: hk.amt, type: hk.mode, reason: f.pfReason || 'Performance', review: x.id, by: f.rvBy }; if (oldI >= 0) r.hikes[oldI] = h; else r.hikes.push(h); x.hike = { pct: hk.pct, amt: hk.amt }; pay(RF.w, r, h, h.from); }
+    else if (oldI >= 0 && oldI === r.hikes.length - 1) { var gone = r.hikes.splice(oldI, 1)[0]; x.hike = null; if (!gone.wait && gone.paid) pay(RF.w, r, null, gone.from); } else if (oldI < 0) x.hike = null;
     keep(); K.closeModal(); draw(); K.toast(isNew ? (hk ? 'Review saved, salary raised to ' + usd(hk.to) : 'Review saved') : 'Review updated');
   }
 
@@ -150,12 +158,12 @@
     var md = K.MD; q(md, '.hx-modal').classList.add('pf-m'); bindHike(q(md, '.pf-hk'), r, h ? +h.from : null); md.addEventListener('click', onClick);
     K.UI.mok = function () {
       var f = K.formData(q(md, '.hx-modal')), x = hikeCalc(q(md, '.pf-hk'), r, h ? +h.from : null), ok = true; K.clearErr(md);
-      if (!x.base) { K.setErr(md, 'Current salary (USD per month)', 'Enter the current salary'); ok = false; }
-      if (!x.filled) { K.setErr(md, x.mode === 'pct' ? 'Increment (%)' : 'Increment amount (USD)', 'Required'); ok = false; }
+      if (!x.base) { K.toast('Set the salary in Salary & Payroll first', true); ok = false; }
+      if (!x.filled) { K.setErr(md, x.mode === 'pct' ? 'Increment (%)' : 'Increment amount', 'Required'); ok = false; }
       if (!f.pfEff) { K.setErr(md, 'Effective from', 'Required'); ok = false; } if (!ok) return false;
       if (!r.base && !r.hikes.length) r.base = x.base;
       var n = { date: h ? h.date : today(), eff: f.pfEff, from: x.base, to: x.to, pct: x.pct, amt: x.amt, type: x.mode, reason: f.pfReason, review: h ? h.review : '', note: f.pfNote, by: 'Sanya Patel (HR)' };
-      if (h) r.hikes[i] = n; else r.hikes.push(n);
+      if (h) { n.paid = h.paid; r.hikes[i] = n; } else r.hikes.push(n); pay(w, r, n, n.from);
       if (n.review) { var rv = r.reviews.find(function (y) { return y.id === n.review; }); if (rv) rv.hike = { pct: n.pct, amt: n.amt }; }
       keep(); draw(); K.toast(h ? 'Increment updated' : 'Salary raised to ' + usd(x.to));
     };
@@ -175,7 +183,7 @@
     if (a === 'revNew') return revForm(null); if (a === 'revEdit') { e.stopPropagation(); return revForm(r.reviews.find(function (x) { return x.id === b.dataset.id; })); } if (a === 'revView') return revView(b.dataset.id);
     if (a === 'orEdit') return orientForm(); if (a === 'orPrint') return orientPrint(); if (a === 'orAdd') { q(K.MD, '#or-rows').insertAdjacentHTML('beforeend', orRow({ day: 'Day ' + (qa(K.MD, '[data-or]').length + 1), time: '09:00' })); K.enhance(K.MD); var nr = qa(K.MD, '[data-or]').pop(); nr.scrollIntoView({ block: 'nearest' }); q(nr, 'input').focus({ preventScroll: true }); return; } if (a === 'orDel') return b.closest('[data-or]').remove();
     if (a === 'hikeNew') return hikeForm(null); if (a === 'hikeEdit') return hikeForm(+b.dataset.i);
-    if (a === 'hikeDel') { var i = +b.dataset.i; K.confirmBox('Delete this increment?', 'The salary goes back to ' + usd(r.hikes[i].from) + '.', 'Delete', function () { r.hikes.splice(i, 1); keep(); draw(); K.toast('Increment deleted'); }, true); }
+    if (a === 'hikeDel') { var i = +b.dataset.i; K.confirmBox('Delete this increment?', 'The salary goes back to ' + usd(r.hikes[i].from) + '.', 'Delete', function () { var g = r.hikes.splice(i, 1)[0]; if (g.paid && !g.wait) pay(w, r, null, g.from); keep(); draw(); K.toast('Increment deleted'); }, true); }
   }
 
   /* ---------- Orientation plan: the plan of the onboarding case of this employee, or one made here ---------- */
@@ -199,7 +207,7 @@
     var w = who(); if (!w) return '<div class="hx-sec-h"><p class="hx-sec-t">Orientation plan</p></div><div class="hx-sec-b"><p class="cpx-none">Open an employee first.</p></div>';
     var o = planOf(w), cs = o.cs, v = cs ? K.caseVac(cs) : {};
     function dd(day) { var n = parseInt(String(day).replace(/\D/g, ''), 10); return o.start && n ? fmt(shift(o.start, n - 1)) : '-'; }
-    var kv = [['Name', w.name || (o.c && K.cname(o.c))], ['Employee ID', w.id || (o.c && o.c.empId)], ['Position', v.position], ['Department', v.dept], ['Site', (cs && cs.arrival.site) || v.site], ['Reporting manager', o.manager], ['Starts on', o.start ? fmt(o.start) : ''], ['Meeting place', o.venue]];
+    var kv = [['Name', w.name || (o.c && K.cname(o.c))], ['Employee ID', w.id || (o.c && o.c.empId)], ['Site', (cs && cs.arrival.site) || v.site], ['Department', v.dept], ['Sub-Department', v.position], ['Reporting manager', o.manager], ['Starts on', o.start ? fmt(o.start) : ''], ['Meeting place', o.venue]];
     return '<div class="hx-sec-h pf-h"><p class="hx-sec-t">Orientation plan</p><div class="pf-acts"><button type="button" class="hx-btn" data-pf="orPrint">Print</button><button type="button" class="hx-btn pri" data-pf="orEdit">Edit plan</button></div></div>' +
       '<div class="hx-sec-b pf-b">' + (cs ? '' : '<p class="hx-help or-note">This employee did not come through Onboarding. The plan below is the standard one; use Edit plan to set it for this employee.</p>') +
       '<div class="hx-kv">' + kv.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1] || '-') + '</b></div>'; }).join('') + '</div>' +

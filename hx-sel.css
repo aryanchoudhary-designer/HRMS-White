@@ -1,0 +1,15 @@
+/* floating bar for ticked rows, above the dock */
+.hx.sel-bar{position:fixed;left:50%;transform:translateX(-50%);z-index:49;display:flex;flex-direction:row;align-items:center;gap:8px;max-width:calc(100vw - 24px);padding:0;margin:0;background:none;height:auto;width:max-content;animation:selin .18s ease-out;font-family:Montserrat,system-ui,sans-serif;pointer-events:none}
+.sel-n,.sel-a{pointer-events:auto;display:flex;align-items:center;background:#fff;border:1px solid #e8ecf6;border-radius:999px;box-shadow:0 6px 20px #0f172a26}
+.sel-n{gap:8px;height:40px;padding:0 16px 0 10px;white-space:nowrap;font-size:14px;font-weight:500;color:#3d3d3d}
+.sel-n button{width:22px;height:22px;padding:0;border:0;border-radius:50%;background:#253555;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;position:relative}.sel-n button::after{content:'';position:absolute;inset:-9px}
+.sel-a{height:50px;padding:0 10px;gap:2px}
+.sel-a button{position:relative;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:#253555;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s}
+.sel-a button:hover{background:#eef2fa}.sel-a button.red{color:#b91c1c}.sel-a button.red:hover{background:#fef2f2}.sel-a button[aria-disabled]{color:#b6bcc9;cursor:not-allowed;background:none}
+.sel-a button::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:5px 10px;border-radius:8px;background:#253555;color:#fff;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap;opacity:0;visibility:hidden;pointer-events:none}
+.sel-a button:is(:hover,:focus-visible)::after{opacity:1;visibility:visible}
+.sel-who{display:flex;flex-wrap:wrap;gap:6px}.sel-who span{padding:4px 10px;border-radius:999px;background:#eef2fa;color:#253555;font-size:12px;line-height:18px;font-weight:500}
+.sel-bad{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto}.sel-bad>div{flex-shrink:0;border:1px solid #e8ecf6;border-radius:14px;padding:10px 14px}.sel-bad b{display:block;font-size:14px;font-weight:600;color:#3d3d3d}.sel-bad small{font-size:12px;color:#b91c1c}
+@keyframes selin{from{opacity:0;transform:translate(-50%,8px)}}
+@media(prefers-reduced-motion:reduce){.hx.sel-bar{animation:none}}
+@media(max-width:640px){.hx.sel-bar{flex-direction:column;gap:6px}}

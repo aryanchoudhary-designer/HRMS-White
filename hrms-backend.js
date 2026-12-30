@@ -12977,8 +12977,11 @@ var init_async_hooks = __esm({
     AsyncLocalStorage = class {
       cur;
       run(store2, fn2, ...args2) {
-        this.cur = store2;
-        return fn2(...args2);
+        const before = this.cur; this.cur = store2;
+        const done = () => { this.cur = before; };
+        let out; try { out = fn2(...args2); } catch (e) { done(); throw e; }
+        if (out && typeof out.then === "function") return Promise.resolve(out).finally(done);
+        done(); return out;
       }
       getStore() {
         return this.cur;
@@ -116390,6 +116393,10 @@ init_buffer_global();
 init_dirname();
 init_process2();
 var PAYROLL_CURRENCY = "USD";
+/* the currencies a salary can be kept in; add a code here and in window.HX_CURRENCIES (hx.js) to offer another */
+var PAYROLL_CURRENCIES = ["USD", "LRD"];
+var allowanceTotal = (list) => Math.round((Array.isArray(list) ? list : []).reduce((sum, row) => sum + (Number(row?.amount) || 0), 0) * 100) / 100;
+var currencyOf = (value) => PAYROLL_CURRENCIES.includes(value) ? value : PAYROLL_CURRENCY;
 var PAYROLL_DEFAULT_LRD_PER_USD = 173;
 var PAYROLL_RUN_DAY = 3;
 var PAYROLL_MONEY_MAX = 999999999999999e-2;
@@ -116720,6 +116727,12 @@ var departments = pgTable(
     )
   ]
 );
+var subDepartments = pgTable("sub_departments", {
+  id: uuid3("id").primaryKey().defaultRandom(),
+  departmentId: uuid3("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  ...timestamps
+});
 var positions = pgTable(
   "positions",
   {
@@ -116728,11 +116741,12 @@ var positions = pgTable(
     groupId: uuid3("group_id").references(() => groups.id),
     workspace: text("workspace").notNull().default("company"),
     departmentId: uuid3("department_id").notNull().references(() => departments.id),
+    subDepartmentId: uuid3("sub_department_id").references(() => subDepartments.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     ...timestamps
   },
   (table) => [
-    uniqueIndex("positions_department_name_uidx").on(table.departmentId, table.name),
+    
     index("positions_company_id_idx").on(table.companyId),
     check2(
       "positions_scope_chk",
@@ -118313,6 +118327,8 @@ var employeeSalaries = pgTable(
     currency: text("currency").notNull().default("USD"),
     /** Transport earning added to basic salary. Zero until a salary save sets it. */
     transportAllowance: numeric("transport_allowance", { precision: 14, scale: 2 }).notNull().default("0.00"),
+    /** Other allowances paid each month: [{ name, amount }], in the salary currency. */
+    allowances: jsonb("allowances").$type().notNull().default([]),
     overtimeEligible: boolean4("overtime_eligible").notNull().default(false),
     /** When true, the payroll run may deduct NSS while the employee is younger than nssMaxAge. */
     nssDeductionEnabled: boolean4("nss_deduction_enabled").notNull().default(false),
@@ -118331,7 +118347,7 @@ var employeeSalaries = pgTable(
     ),
     check2(
       "employee_salaries_currency_check",
-      sql`${table.currency} = 'USD'`
+      sql`${table.currency} in ('USD', 'LRD')`
     ),
     check2(
       "employee_salaries_transport_allowance_check",
@@ -118400,9 +118416,12 @@ var employeePayrolls = pgTable(
     personId: uuid3("person_id").notNull().references(() => persons.id),
     periodYear: integer2("period_year").notNull(),
     periodMonth: integer2("period_month").notNull(),
+    /** The currency of the salary this month was run in. */
+    currency: text("currency").default("USD"),
     lrdPerUsd: numeric("lrd_per_usd", { precision: 14, scale: 4 }),
     basicSalary: numeric("basic_salary", { precision: 14, scale: 2 }),
     transportAllowance: numeric("transport_allowance", { precision: 14, scale: 2 }),
+    allowance: numeric("allowance", { precision: 14, scale: 2 }).default("0.00"),
     grossSalary: numeric("gross_salary", { precision: 14, scale: 2 }),
     hourlyRate: numeric("hourly_rate", { precision: 14, scale: 4 }),
     overtimeEligible: boolean4("overtime_eligible"),
@@ -129373,8 +129392,9 @@ var annualIncomeTaxLrd = (yearlyEarningLrd) => {
   if (yearlyEarningLrd > 7e4) return (yearlyEarningLrd - 7e4) * 0.05;
   return 0;
 };
-var splitNetPayable = (netPayable, lrdPerUsd) => {
+var splitNetPayable = (netPayable, lrdPerUsd, currency) => {
   const net2 = round2(netPayable);
+  if (currency === "LRD") return { usd: 0, lrd: net2 };
   if (!(net2 > 0)) return { usd: net2, lrd: 0 };
   const whole = Math.floor(net2 + 1e-9);
   const ones = whole % 10;
@@ -129384,10 +129404,14 @@ var splitNetPayable = (netPayable, lrdPerUsd) => {
   return { usd: usd2, lrd: lrd2 };
 };
 var calculateEmployeePayroll = (input) => {
+  /* an LRD salary is taxed as it is; only other currencies go through the rate */
+  const inLrd = input.currency === "LRD";
+  const taxRate = inLrd ? 1 : input.lrdPerUsd;
   const hasSalary = input.basicSalary !== null && input.basicSalary > 0;
   const basicSalary = hasSalary ? input.basicSalary : 0;
   const transportAllowance = hasSalary ? round2(input.transport) : 0;
-  const grossSalary = round2(basicSalary + transportAllowance);
+  const allowance = hasSalary ? round2(input.allowance ?? 0) : 0;
+  const grossSalary = round2(basicSalary + transportAllowance + allowance);
   const hourlyRate = round4(basicSalary / PAYROLL_MONTH_DAYS / PAYROLL_HOURS_PER_PRESENT_DAY);
   const overtimeEligible = hasSalary && input.overtimeEligible;
   const overtimePayPerHour = round4(hourlyRate * PAYROLL_OT_MULTIPLIER);
@@ -129405,8 +129429,8 @@ var calculateEmployeePayroll = (input) => {
   const taxableEarnings = round2(
     grossEarnings - absentDeduction - unpaidLeaveDeduction - shortageDeduction
   );
-  const yearlyEarningLrd = round2(taxableEarnings * 12 * input.lrdPerUsd);
-  const incomeTax = round2(annualIncomeTaxLrd(yearlyEarningLrd) / 12 / input.lrdPerUsd);
+  const yearlyEarningLrd = round2(taxableEarnings * 12 * taxRate);
+  const incomeTax = round2(annualIncomeTaxLrd(yearlyEarningLrd) / 12 / taxRate);
   const nssDeduction = input.nssDeductionEnabled && nssAgeApplies(input.dateOfBirth, input.periodEnd, input.nssMaxAge) ? round2(taxableEarnings * PAYROLL_NSS_RATE) : 0;
   const unionDueDeduction = input.unionDueDeductionEnabled ? round2(basicSalary * PAYROLL_UNION_RATE) : 0;
   const totalDeduction = round2(
@@ -129422,6 +129446,7 @@ var calculateEmployeePayroll = (input) => {
   return {
     basicSalary,
     transportAllowance,
+    allowance,
     grossSalary,
     hourlyRate,
     overtimeEligible,
@@ -129455,8 +129480,9 @@ var calculateEmployeePayroll = (input) => {
     miscellaneousDeduction,
     totalOtherDeductions,
     netPayable,
-    netPayableUsd: netPayable,
-    netPayableLrd: 0
+    currency: inLrd ? "LRD" : currencyOf(input.currency),
+    netPayableUsd: inLrd ? 0 : netPayable,
+    netPayableLrd: inLrd ? netPayable : 0
   };
 };
 
@@ -130263,6 +130289,8 @@ var ListEmployeesUseCase = class {
       gender: query.gender,
       loanTaken: query.loanTaken,
       contractStatus: query.status,
+      department: query.department,
+      subDepartment: query.subDepartment,
       sort: query.sort ?? DEFAULT_EMPLOYEE_LIST_SORT
     });
   }
@@ -132862,7 +132890,7 @@ var EmployeeRepository = class {
       )
     ).limit(1);
     if (!position) {
-      throw notFound("Position not found in this department");
+      throw notFound("Sub-department not found in this department");
     }
     const [category] = await db.select({
       id: workerCategories.id,
@@ -132934,7 +132962,7 @@ var EmployeeRepository = class {
       )
     ).limit(1);
     if (!position) {
-      throw notFound("Position not found in this department");
+      throw notFound("Sub-department not found in this department");
     }
     return {
       branchId: branch.id,
@@ -133174,12 +133202,14 @@ var EmployeeRepository = class {
     const [row] = await db.select({
       id: persons.id,
       companyName: companies.name,
+      branchId: employments.branchId,
       branchName: branches.name,
       employeeCategoryName: employeeCategoryNameSql,
       departmentId: employments.departmentId,
       departmentName: departments.name,
       positionId: employments.positionId,
       positionName: positions.name,
+      subDepartmentName: sql`(select sd.name from sub_departments sd where sd.id = ${positions.subDepartmentId})`,
       employmentId: employments.id,
       employmentDate: employments.employmentDate,
       dateOfJoining: employments.startsOn
@@ -133195,11 +133225,13 @@ var EmployeeRepository = class {
     }
     const [scheduled] = await db.select({
       effectiveFrom: employments.startsOn,
+      branchId: employments.branchId,
       branchName: branches.name,
       departmentId: employments.departmentId,
       departmentName: departments.name,
       positionId: employments.positionId,
-      positionName: positions.name
+      positionName: positions.name,
+      subDepartmentName: sql`(select sd.name from sub_departments sd where sd.id = ${positions.subDepartmentId})`
     }).from(employments).innerJoin(persons, eq(persons.id, employments.personId)).innerJoin(branches, eq(branches.id, employments.branchId)).innerJoin(departments, eq(departments.id, employments.departmentId)).innerJoin(positions, eq(positions.id, employments.positionId)).where(and(
       eq(employments.personId, personId),
       eq(employments.status, "active"),
@@ -133466,6 +133498,7 @@ var EmployeeRepository = class {
       departmentName: departments.name,
       positionId: employments.positionId,
       positionName: positions.name,
+      subDepartmentName: sql`(select sd.name from sub_departments sd where sd.id = ${positions.subDepartmentId})`,
       employmentDate: employments.employmentDate,
       startsOn: employments.startsOn,
       endedAt: employments.endedAt,
@@ -133585,6 +133618,7 @@ var EmployeeRepository = class {
       maritalStatus: personalDetails.maritalStatus,
       departmentName: departments.name,
       positionName: positions.name,
+      subDepartmentName: sql`(select sd.name from sub_departments sd where sd.id = ${positions.subDepartmentId})`,
       dateOfJoining: employments.startsOn,
       shiftName: currentShiftNameSql(todayIso()),
       inactiveDate: scheduledInactiveDateSql,
@@ -133628,6 +133662,8 @@ var EmployeeRepository = class {
         query.groupId ? eq(persons.groupId, query.groupId) : void 0,
         query.departmentId ? eq(employments.departmentId, query.departmentId) : void 0,
         query.positionId ? eq(employments.positionId, query.positionId) : void 0,
+        query.department ? sql`lower(${departments.name}) = lower(${query.department})` : void 0,
+        query.subDepartment === "-" ? isNull2(positions.subDepartmentId) : query.subDepartment ? sql`exists (select 1 from sub_departments sd where sd.id = ${positions.subDepartmentId} and lower(sd.name) = lower(${query.subDepartment}))` : void 0,
         query.workerCategoryId ? sql`${workerCategorySql} = ${query.workerCategoryId}` : void 0,
         query.shiftId && query.shiftDate ? shiftAssignedOnSql(query.shiftId, query.shiftDate) : void 0,
         query.gender ? eq(personalDetails.gender, query.gender) : void 0,
@@ -133769,6 +133805,7 @@ var toListItem = async (row) => ({
   maritalStatus: orNA(row.maritalStatus),
   departmentName: row.departmentName,
   positionName: row.positionName,
+  subDepartmentName: row.subDepartmentName ?? null,
   dateOfJoining: row.dateOfJoining,
   inactiveDate: row.inactiveDate,
   activationDate: row.activationDate,
@@ -133824,6 +133861,8 @@ var EmployeeMapper = {
     departmentName: row.departmentName,
     positionId: row.positionId,
     positionName: row.positionName,
+    subDepartmentName: row.subDepartmentName ?? null,
+    branchId: row.branchId ?? null,
     employmentDate: row.employmentDate,
     dateOfJoining: row.dateOfJoining,
     scheduledPosting: row.scheduledPosting
@@ -133838,6 +133877,7 @@ var EmployeeMapper = {
     departmentName: row.departmentName,
     positionId: row.positionId,
     positionName: row.positionName,
+    subDepartmentName: row.subDepartmentName ?? null,
     employmentDate: row.employmentDate,
     dateOfJoining: row.dateOfJoining,
     startsOn: row.startsOn,
@@ -134144,6 +134184,8 @@ var listEmployeesQuerySchema = listQuerySchema.extend({
   groupId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
   departmentId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
   positionId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
+  department: external_exports.preprocess(blankToUndefined, external_exports.string().trim().max(120).optional()),
+  subDepartment: external_exports.preprocess(blankToUndefined, external_exports.string().trim().max(120).optional()),
   workerCategoryId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
   shiftId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
   gender: external_exports.preprocess(blankToUndefined, external_exports.enum(PERSON_GENDERS).optional()),
@@ -140994,17 +141036,21 @@ var CreatePositionUseCase = class {
       scope,
       input.departmentId
     );
+    if (input.subDepartmentId) await this.orgRepository.subDepartmentIn(input.departmentId, input.subDepartmentId);
     assertOrgNameAvailable(
       await this.orgRepository.positionNameExists(
         input.departmentId,
-        input.name
+        input.name,
+        void 0,
+        input.subDepartmentId ?? null
       ),
       "position"
     );
     const position = await this.orgRepository.createPosition(
       scope,
       input.departmentId,
-      input.name
+      input.name,
+      input.subDepartmentId ?? null
     );
     await recordActivity({
       groupId: user.groupId,
@@ -141025,18 +141071,22 @@ var UpdatePositionUseCase = class {
   constructor(orgRepository2) {
     this.orgRepository = orgRepository2;
   }
-  async execute(user, positionId, name2) {
+  async execute(user, positionId, input) {
     const scope = policyScopeOf(user);
     const current = await this.orgRepository.getPosition(scope, positionId);
+    const name2 = input.name ?? current.name;
+    const sub2 = input.subDepartmentId === void 0 ? current.subDepartmentId : input.subDepartmentId;
+    if (sub2) await this.orgRepository.subDepartmentIn(current.departmentId, sub2);
     assertOrgNameAvailable(
       await this.orgRepository.positionNameExists(
         current.departmentId,
         name2,
-        positionId
+        positionId,
+        sub2
       ),
       "position"
     );
-    const position = await this.orgRepository.updatePosition(positionId, name2);
+    const position = await this.orgRepository.updatePosition(positionId, name2, sub2);
     const department = await this.orgRepository.getDepartment(
       scope,
       position.departmentId
@@ -141284,6 +141334,8 @@ var OrgRepository = class {
         companyId: row.id,
         roleId: superAdmin.id
       });
+      /* a new company starts with the employee categories of the group, so employees can be added to it */
+      await tx.execute(sql`insert into worker_categories (company_id, workspace, name, max_contract_days, is_system) select ${row.id}::uuid, 'company', w.name, w.max_contract_days, w.is_system from worker_categories w where w.company_id = (select w2.company_id from worker_categories w2 inner join companies c on c.id = w2.company_id where c.group_id = ${groupId}::uuid and w2.company_id <> ${row.id}::uuid group by w2.company_id order by count(*) desc limit 1) on conflict do nothing`);
       return row;
     });
     return toCompanyProfile(company);
@@ -141386,13 +141438,16 @@ var OrgRepository = class {
       companyId: positions.companyId,
       groupId: positions.groupId,
       workspace: positions.workspace,
-      departmentId: positions.departmentId
-    }).from(positions).innerJoin(departments, eq(departments.id, positions.departmentId)).where(
+      departmentId: positions.departmentId,
+      subDepartmentId: positions.subDepartmentId,
+      subDepartmentName: subDepartments.name
+    }).from(positions).innerJoin(departments, eq(departments.id, positions.departmentId)).leftJoin(subDepartments, eq(subDepartments.id, positions.subDepartmentId)).where(
       and(
         policyOwnerFilter(positions, scope),
         policyOwnerFilter(departments, scope),
         query.branchId ? eq(departments.branchId, query.branchId) : void 0,
         query.departmentId ? eq(positions.departmentId, query.departmentId) : void 0,
+        query.subDepartmentId ? eq(positions.subDepartmentId, query.subDepartmentId) : void 0,
         nameSearch(positions.name, query.search),
         afterNameId(positions.name, positions.id, query.cursor)
       )
@@ -141478,10 +141533,11 @@ var OrgRepository = class {
       companyId: positions.companyId,
       groupId: positions.groupId,
       workspace: positions.workspace,
-      departmentId: positions.departmentId
+      departmentId: positions.departmentId,
+      subDepartmentId: positions.subDepartmentId
     }).from(positions).where(and(eq(positions.id, positionId), policyOwnerFilter(positions, scope))).limit(1);
     if (!position) {
-      throw notFound2("Position not found");
+      throw notFound2("Sub-department not found");
     }
     return position;
   }
@@ -141539,10 +141595,11 @@ var OrgRepository = class {
     ).limit(1);
     return Boolean(row);
   }
-  async positionNameExists(departmentId, name2, excludeId) {
+  async positionNameExists(departmentId, name2, excludeId, subDepartmentId = null) {
     const [row] = await db.select({ id: positions.id }).from(positions).where(
       and(
         eq(positions.departmentId, departmentId),
+        subDepartmentId ? eq(positions.subDepartmentId, subDepartmentId) : isNull2(positions.subDepartmentId),
         sql`lower(${positions.name}) = lower(${name2})`,
         excludeId ? ne3(positions.id, excludeId) : void 0
       )
@@ -141587,18 +141644,38 @@ var OrgRepository = class {
     }
     return row;
   }
-  async createPosition(scope, departmentId, name2) {
+  async subDepartmentIn(departmentId, id) {
+    const [row] = await db.select().from(subDepartments).where(and(eq(subDepartments.id, id), eq(subDepartments.departmentId, departmentId))).limit(1);
+    if (!row) throw notFound2("Sub-department not found");
+    return row;
+  }
+  async getSubDepartment(scope, id) {
+    const [row] = await db.select().from(subDepartments).where(eq(subDepartments.id, id)).limit(1);
+    if (!row) throw notFound2("Sub-department not found");
+    await this.getDepartment(scope, row.departmentId);
+    return row;
+  }
+  async subDepartmentNameExists(departmentId, name2, excludeId) {
+    const [row] = await db.select({ id: subDepartments.id }).from(subDepartments).where(and(
+      eq(subDepartments.departmentId, departmentId),
+      sql`lower(${subDepartments.name}) = lower(${name2})`,
+      excludeId ? ne3(subDepartments.id, excludeId) : void 0
+    )).limit(1);
+    return Boolean(row);
+  }
+  async createPosition(scope, departmentId, name2, subDepartmentId = null) {
     await this.getDepartment(scope, departmentId);
-    const [row] = await db.insert(positions).values({ ...policyOwnerValues(scope), departmentId, name: name2 }).returning({
+    const [row] = await db.insert(positions).values({ ...policyOwnerValues(scope), departmentId, subDepartmentId, name: name2 }).returning({
       id: positions.id,
       name: positions.name,
       companyId: positions.companyId,
       groupId: positions.groupId,
       workspace: positions.workspace,
-      departmentId: positions.departmentId
+      departmentId: positions.departmentId,
+      subDepartmentId: positions.subDepartmentId
     });
     if (!row) {
-      throw notFound2("Position not found");
+      throw notFound2("Sub-department not found");
     }
     return row;
   }
@@ -141646,17 +141723,18 @@ var OrgRepository = class {
     }
     return row;
   }
-  async updatePosition(positionId, name2) {
-    const [row] = await db.update(positions).set({ name: name2, updatedAt: /* @__PURE__ */ new Date() }).where(eq(positions.id, positionId)).returning({
+  async updatePosition(positionId, name2, subDepartmentId) {
+    const [row] = await db.update(positions).set({ name: name2, ...subDepartmentId === void 0 ? {} : { subDepartmentId }, updatedAt: /* @__PURE__ */ new Date() }).where(eq(positions.id, positionId)).returning({
       id: positions.id,
       name: positions.name,
       companyId: positions.companyId,
       groupId: positions.groupId,
       workspace: positions.workspace,
-      departmentId: positions.departmentId
+      departmentId: positions.departmentId,
+      subDepartmentId: positions.subDepartmentId
     });
     if (!row) {
-      throw notFound2("Position not found");
+      throw notFound2("Sub-department not found");
     }
     return row;
   }
@@ -141746,7 +141824,9 @@ var toDepartment = (row) => ({
 var toPosition = (row) => ({
   id: row.id,
   name: row.name,
-  departmentId: row.departmentId
+  departmentId: row.departmentId,
+  subDepartmentId: row.subDepartmentId ?? null,
+  subDepartmentName: row.subDepartmentName ?? null
 });
 var toWorkerCategory = (row) => ({
   id: row.id,
@@ -141967,7 +142047,7 @@ var updatePosition = async (req, res, next) => {
     const result = await new UpdatePositionUseCase(orgRepository).execute(
       userOf2(req),
       idOf(req),
-      body2.name
+      body2
     );
     res.success(OrgMapper.toPosition(result), "Position updated");
   } catch (error51) {
@@ -142090,6 +142170,7 @@ var listDepartmentsQuerySchema = listQuerySchema.extend({
 });
 var listPositionsQuerySchema = listQuerySchema.extend({
   branchId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
+  subDepartmentId: external_exports.preprocess(blankToUndefined, uuidSchema.optional()),
   departmentId: external_exports.preprocess(blankToUndefined, uuidSchema.optional())
 });
 var listWorkerCategoriesQuerySchema = listQuerySchema;
@@ -142098,6 +142179,14 @@ var orgIdParamsSchema = external_exports.object({
 });
 var createBranchSchema = external_exports.object({
   name: orgNameSchema
+});
+var createSubDepartmentSchema = external_exports.object({
+  name: orgNameSchema,
+  departmentId: uuidSchema
+});
+var updatePositionSchema = external_exports.object({
+  name: orgNameSchema.optional(),
+  subDepartmentId: uuidSchema.nullable().optional()
 });
 var updateOrgNameSchema = external_exports.object({
   name: orgNameSchema
@@ -142108,7 +142197,8 @@ var createDepartmentSchema = external_exports.object({
 });
 var createPositionSchema = external_exports.object({
   name: orgNameSchema,
-  departmentId: uuidSchema
+  departmentId: uuidSchema,
+  subDepartmentId: uuidSchema.nullable().optional()
 });
 var createWorkerCategorySchema = external_exports.object({
   name: orgNameSchema,
@@ -142222,7 +142312,7 @@ router13.patch(
   requireActiveWorkspace2,
   requireSuperAdmin,
   validate(orgIdParamsSchema, "params"),
-  validate(updateOrgNameSchema),
+  validate(updatePositionSchema),
   updatePosition
 );
 router13.delete(
@@ -142232,6 +142322,64 @@ router13.delete(
   validate(orgIdParamsSchema, "params"),
   deletePosition
 );
+/* sub-departments sit between a department and its positions; a department may have none */
+var subView = (row) => ({ id: row.id, name: row.name, departmentId: row.departmentId });
+var subRoute = (run) => async (req, res, next) => {
+  try {
+    await run(req, res, policyScopeOf(userOf2(req)));
+  } catch (error51) {
+    next(error51);
+  }
+};
+router13.post("/sub-departments", requireActiveWorkspace2, requireSuperAdmin, validate(createSubDepartmentSchema), subRoute(async (req, res, scope) => {
+  const { departmentId, name: name2 } = req.validatedBody;
+  await orgRepository.getDepartment(scope, departmentId);
+  if (await orgRepository.subDepartmentNameExists(departmentId, name2)) throw createError("This sub-department already exists", HttpStatus.CONFLICT, ERROR_CODES.CONFLICT);
+  const [row] = await db.insert(subDepartments).values({ departmentId, name: name2 }).returning();
+  await db.execute(sql`insert into positions (company_id, workspace, department_id, sub_department_id, name) select d.company_id, d.workspace, d.id, ${row.id}::uuid, ${name2} from departments d where d.id = ${departmentId}::uuid and d.company_id is not null on conflict do nothing`);
+  res.success(subView(row), "Sub-department created", HttpStatus.CREATED);
+}));
+router13.patch("/sub-departments/:id", requireActiveWorkspace2, requireSuperAdmin, validate(orgIdParamsSchema, "params"), validate(updateOrgNameSchema), subRoute(async (req, res, scope) => {
+  const old = await orgRepository.getSubDepartment(scope, idOf(req));
+  const name2 = req.validatedBody.name;
+  if (await orgRepository.subDepartmentNameExists(old.departmentId, name2, old.id)) throw createError("This sub-department already exists", HttpStatus.CONFLICT, ERROR_CODES.CONFLICT);
+  const [row] = await db.update(subDepartments).set({ name: name2, updatedAt: /* @__PURE__ */ new Date() }).where(eq(subDepartments.id, old.id)).returning();
+  await db.update(positions).set({ name: name2 }).where(eq(positions.subDepartmentId, old.id));
+  res.success(subView(row), "Sub-department updated");
+}));
+router13.delete("/sub-departments/:id", requireActiveWorkspace2, requireSuperAdmin, validate(orgIdParamsSchema, "params"), subRoute(async (req, res, scope) => {
+  const old = await orgRepository.getSubDepartment(scope, idOf(req));
+  const [used] = await db.select({ id: employments.id }).from(employments).innerJoin(positions, eq(positions.id, employments.positionId)).where(eq(positions.subDepartmentId, old.id)).limit(1);
+  if (used) throw createError("This sub-department has employees, now or earlier, so it cannot be deleted", HttpStatus.CONFLICT, ERROR_CODES.CONFLICT);
+  await db.delete(positions).where(eq(positions.subDepartmentId, old.id));
+  await db.delete(subDepartments).where(eq(subDepartments.id, old.id));
+  res.success(null, "Sub-department deleted");
+}));
+/* the whole organization chart of the companies this user can open, for every form of the app */
+router13.get("/tree", async (req, res, next) => {
+  try {
+    const own = await new ListGroupCompaniesUseCase(orgRepository).execute(userOf2(req));
+    const ids = own.map((row) => row.id);
+    if (ids.length === 0) return res.success({ companies: [] });
+    const list = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+    const read = async (query) => (await db.execute(query)).rows;
+    const cos = await read(sql`select id, name, country from companies where id in (${list}) order by lower(name)`);
+    const brs = await read(sql`select id, name, company_id from branches where company_id in (${list}) order by lower(name)`);
+    const des = await read(sql`select id, name, branch_id from departments where company_id in (${list}) order by lower(name)`);
+    const sus = await read(sql`select s.id, s.name, s.department_id from sub_departments s inner join departments d on d.id = s.department_id where d.company_id in (${list}) order by lower(s.name)`);
+    const pos = await read(sql`select id, name, department_id, sub_department_id from positions where company_id in (${list}) order by lower(name)`);
+    const by = (rows, key) => rows.reduce((map2, row) => map2.set(row[key], [...map2.get(row[key]) ?? [], row]), /* @__PURE__ */ new Map());
+    const B2 = by(brs, "company_id"), D2 = by(des, "branch_id"), S2 = by(sus, "department_id"), P2 = by(pos, "department_id");
+    res.success({ companies: cos.map((c2) => ({ id: c2.id, name: c2.name, country: c2.country?.trim() || null, sites: (B2.get(c2.id) ?? []).map((b2) => ({ id: b2.id, name: b2.name, departments: (D2.get(b2.id) ?? []).map((d2) => ({
+      id: d2.id,
+      name: d2.name,
+      subs: (S2.get(d2.id) ?? []).map((x8) => ({ id: x8.id, name: x8.name })),
+      positions: (P2.get(d2.id) ?? []).map((x8) => ({ id: x8.id, name: x8.name, sub: x8.sub_department_id }))
+    })) })) })) });
+  } catch (error51) {
+    next(error51);
+  }
+});
 router13.use(requireCompanyMiddleware);
 router13.get("/", requireSuperAdmin, getCompanyOrg);
 router13.post(
@@ -147991,7 +148139,7 @@ var GetLoanPositionSummaryUseCase = class {
     }
     const position = await this.loans.findPosition(companyId, positionId);
     if (!position) {
-      throw createError("Position not found", HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND);
+      throw createError("Sub-department not found", HttpStatus.NOT_FOUND, ERROR_CODES.NOT_FOUND);
     }
     const rows = await this.loans.listExposure(companyId, { ...scope, positionId });
     const [grouped] = groupPositions(rows);
@@ -149461,7 +149609,7 @@ var LoanRepository = class {
     ];
     if (departmentId) filters.push(eq(positions.departmentId, departmentId));
     const [row] = await db2.select({ id: positions.id }).from(positions).innerJoin(departments, eq(departments.id, positions.departmentId)).where(and(...filters)).limit(1);
-    if (!row) throw notFound5("Position not found");
+    if (!row) throw notFound5("Sub-department not found");
   }
   async policyWorkerCategory(companyId, policyId) {
     const [row] = await db2.select({ workerCategoryId: loanPolicies.workerCategoryId }).from(loanPolicies).where(and(eq(loanPolicies.companyId, companyId), eq(loanPolicies.id, policyId))).limit(1);
@@ -157771,7 +157919,7 @@ var buildAttendanceWorkbook = async (rows, options) => {
     { header: "ID", key: "employeeCode", width: 16 },
     { header: "Name", key: "name", width: 28 },
     ...options.includeDepartment ? [{ header: "Department", key: "departmentName", width: 22 }] : [],
-    { header: "Position", key: "positionName", width: 22 },
+    { header: "Sub-Department", key: "positionName", width: 22 },
     ...options.includeShift ? [
       { header: "Shift Name", key: "shiftName", width: 22 },
       { header: "Shift Timing", key: "shiftTiming", width: 28 }
@@ -163022,9 +163170,9 @@ init_process2();
 var UNPAID_LEAVE_TYPE_IDS = /* @__PURE__ */ new Set([UNPAID_LEAVE_ID, PATERNITY_LEAVE_ID]);
 var round24 = (value) => Math.round(value * 100) / 100;
 var previewTransport = (basicSalary, transport) => basicSalary !== null && basicSalary > 0 ? round24(transport) : 0;
-var previewGrossSalary = (basicSalary, transport) => {
+var previewGrossSalary = (basicSalary, transport, allowance = 0) => {
   if (basicSalary === null || basicSalary <= 0) return null;
-  return round24(basicSalary + transport);
+  return round24(basicSalary + transport + allowance);
 };
 var applicablePolicy = (policies, workDate) => policies.filter((row) => row.effectiveFrom <= workDate).sort(
   (left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom) || right.versionNumber - left.versionNumber
@@ -163116,9 +163264,10 @@ var columns = [
   { header: "Period", key: "period", width: 14 },
   { header: "Employee Code", key: "employeeCode", width: 16 },
   { header: "Employee Name", key: "employeeName", width: 28 },
-  { header: "Position", key: "position", width: 22 },
+  { header: "Sub-Department", key: "position", width: 22 },
   { header: "Basic Salary", key: "basicSalary", width: 14 },
   { header: "Transport", key: "transport", width: 14 },
+  { header: "Allowances", key: "allowance", width: 14 },
   { header: "Gross Salary", key: "grossSalary", width: 14 },
   { header: "Overtime Pay", key: "overtimePay", width: 14 },
   { header: "Miscellaneous Earning", key: "miscellaneousEarning", width: 22 },
@@ -163163,6 +163312,7 @@ var amountsOf = (row) => ({
   position: row.position,
   basicSalary: row.basicSalary,
   transport: row.transport,
+  allowance: row.allowance ?? 0,
   grossSalary: row.grossSalary,
   overtimePay: row.overtimePay,
   miscellaneousEarning: row.miscellaneousEarning,
@@ -163230,7 +163380,7 @@ var previewColumns = [
   { header: "ID", key: "employeeCode", width: 16 },
   { header: "Employee Name", key: "employeeName", width: 28 },
   { header: "Department", key: "departmentName", width: 22 },
-  { header: "Position", key: "position", width: 22 },
+  { header: "Sub-Department", key: "position", width: 22 },
   { header: "Total Working Days", key: "totalWorkingDays", width: 20 },
   { header: "Total working hours", key: "totalWorkingHours", width: 20 },
   { header: "Actual working hours", key: "actualWorkingHours", width: 22 },
@@ -163239,8 +163389,10 @@ var previewColumns = [
   { header: "Paid Leaves", key: "paidLeaveDays", width: 14 },
   { header: "Unpaid Leaves", key: "unpaidLeaveDays", width: 16 },
   { header: "Absent", key: "absentDays", width: 12 },
+  { header: "Currency", key: "currency", width: 12 },
   { header: "Basic Salary", key: "basicSalary", width: 14 },
   { header: "Transport", key: "transport", width: 14 },
+  { header: "Allowances", key: "allowance", width: 14 },
   { header: "Gross Salary", key: "grossSalary", width: 14 },
   { header: "Misc Earnings", key: "miscellaneousEarning", width: 16 },
   { header: "Salary Advance", key: "salaryAdvance", width: 16 },
@@ -163251,9 +163403,11 @@ var runColumns = [
   { header: "ID", key: "employeeCode", width: 16 },
   { header: "Employee Name", key: "employeeName", width: 28 },
   { header: "Department", key: "departmentName", width: 22 },
-  { header: "Position", key: "position", width: 22 },
+  { header: "Sub-Department", key: "position", width: 22 },
+  { header: "Currency", key: "currency", width: 12 },
   { header: "Basic Salary", key: "basicSalary", width: 14 },
   { header: "Transport", key: "transport", width: 14 },
+  { header: "Allowances", key: "allowance", width: 14 },
   { header: "Gross Salary", key: "grossSalary", width: 14 },
   { header: "Overtime Pay", key: "overtimePay", width: 14 },
   { header: "Misc Earnings", key: "miscellaneousEarning", width: 16 },
@@ -163296,8 +163450,10 @@ var buildPayrollPreviewWorkbook = (rows) => writeSheet(
     paidLeaveDays: row.paidLeaveDays,
     unpaidLeaveDays: row.unpaidLeaveDays,
     absentDays: row.absentDays,
+    currency: row.currency,
     basicSalary: row.basicSalary,
     transport: row.transport,
+  allowance: row.allowance ?? 0,
     grossSalary: row.grossSalary,
     miscellaneousEarning: row.miscellaneousEarning,
     salaryAdvance: row.salaryAdvance,
@@ -163313,8 +163469,10 @@ var buildPayrollRunWorkbook = (rows) => writeSheet(
     employeeName: row.employeeName,
     departmentName: row.departmentName,
     position: row.position,
+    currency: row.currency,
     basicSalary: row.basicSalary,
     transport: row.transport,
+  allowance: row.allowance ?? 0,
     grossSalary: row.grossSalary,
     overtimePay: row.overtimePay,
     miscellaneousEarning: row.miscellaneousEarning,
@@ -163363,6 +163521,7 @@ var lockView = (gate) => {
 var emptySlip = () => ({
   basicSalary: 0,
   transport: 0,
+  allowance: 0,
   grossSalary: 0,
   overtimePay: 0,
   miscellaneousEarning: 0,
@@ -163393,6 +163552,7 @@ var emptySlip = () => ({
 });
 var shownPayable = (slip) => {
   if (!slip) return { netPayable: null, netPayableUsd: null, netPayableLrd: null };
+  if (slip.currency === "LRD" && slip.paymentMode) return { netPayable: slip.netPayable, netPayableUsd: null, netPayableLrd: slip.netPayable };
   if (slip.paymentMode === "cash") {
     return { netPayable: slip.netPayable, netPayableUsd: slip.netPayableUsd, netPayableLrd: slip.netPayableLrd };
   }
@@ -163411,6 +163571,7 @@ var slipEmployee = (employee, slip) => {
     departmentName: employee.departmentName,
     basicSalary: amounts.basicSalary,
     transport: amounts.transport,
+    allowance: amounts.allowance ?? 0,
     grossSalary: amounts.grossSalary,
     overtimePay: amounts.overtimePay,
     miscellaneousEarning: amounts.miscellaneousEarning,
@@ -163434,7 +163595,7 @@ var slipEmployee = (employee, slip) => {
     totalOtherDeductions: amounts.totalOtherDeductions,
     lrdPerUsd: amounts.lrdPerUsd,
     ...shownPayable(slip),
-    currency: PAYROLL_CURRENCY,
+    currency: currencyOf(slip?.currency ?? employee.currency),
     status: slip?.status ?? null,
     paymentMode: slip?.paymentMode ?? null,
     orangeMoney: slip?.paymentMode === "online" ? employee.orangeMoney : null
@@ -163513,14 +163674,15 @@ var previewPayrollEmployees = async (payroll2, companyId, employees2, range, per
       ...totals,
       basicSalary: employee.basicSalary,
       transport,
-      grossSalary: previewGrossSalary(employee.basicSalary, transport),
+      allowance: previewTransport(employee.basicSalary, employee.allowance),
+      grossSalary: previewGrossSalary(employee.basicSalary, transport, previewTransport(employee.basicSalary, employee.allowance)),
       salaryAdvance: open3?.salaryAdvance ?? 0,
       loanDeduction: open3?.loanDeduction ?? 0,
       miscellaneousEarning: open3?.miscellaneousEarning ?? 0,
       miscellaneousEarningDescription: open3?.miscellaneousEarningDescription ?? null,
       miscellaneousDeduction: open3?.miscellaneousDeduction ?? 0,
       miscellaneousDeductionDescription: open3?.miscellaneousDeductionDescription ?? null,
-      currency: PAYROLL_CURRENCY
+      currency: currencyOf(employee.currency)
     };
   });
 };
@@ -163904,6 +164066,7 @@ var TOTAL_LABELS = /* @__PURE__ */ new Set([
   "Net Payable"
 ]);
 var buildPayrollSlipPdf = async (slip, companyName) => {
+  const usd = (value) => value === null ? "" : `${currencyOf(slip.currency)} ${value.toFixed(2)}`;
   const photo = await loadPhoto2(slip.photo?.url ?? null);
   const doc = new stub_default({ size: "A4", margin: 0 });
   doc.registerFont("Montserrat", fontPath("Montserrat-Regular.ttf"));
@@ -163962,8 +164125,8 @@ var buildPayrollSlipPdf = async (slip, companyName) => {
   const facts = [
     ["Date of Birth", shown2(dobText(slip.dateOfBirth))],
     ["Department", shown2(slip.departmentName)],
-    ["Position", shown2(slip.position)],
-    ["Branch", shown2(slip.branchName)]
+    ["Sub-Department", shown2(slip.position)],
+    ["Site/Plant", shown2(slip.branchName)]
   ];
   const factWidth = panelsW / facts.length;
   facts.forEach(([label, value], index2) => {
@@ -163982,6 +164145,7 @@ var buildPayrollSlipPdf = async (slip, companyName) => {
       rows: [
         ["Basic Salary", usd(slip.earnings.basicSalary)],
         ["Transport", usd(slip.earnings.transport)],
+        ["Allowances", usd(slip.earnings.allowance ?? (slip.earnings.transport === null ? null : 0))],
         ["Gross Salary", usd(slip.earnings.grossSalary)],
         ["Overtime Pay", usd(slip.earnings.overtimePay)],
         ["Misc. Earning", usd(slip.earnings.miscellaneousEarning)],
@@ -164028,9 +164192,9 @@ var buildPayrollSlipPdf = async (slip, companyName) => {
       title: "Payment Information",
       rows: [
         ["Payable Currency", slip.payment.payableCurrency],
-        ["Payable USD", usd(slip.payment.netPayableUsd)],
+        ...slip.payment.payableCurrency === "LRD" ? [] : [["Payable USD", usd(slip.payment.netPayableUsd)]],
         ...slip.payment.payableLrd === null ? [] : [["Payable LRD", lrd(slip.payment.payableLrd)]],
-        ["Conversion Rate", rateText(slip.payment.conversionRate)],
+        ...slip.payment.payableCurrency === "LRD" ? [] : [["Conversion Rate", rateText(slip.payment.conversionRate)]],
         ["Orange Money", slip.payment.orangeMoney ?? ""]
       ]
     }
@@ -164586,6 +164750,7 @@ var emptyAmounts = {
   lrdPerUsd: null
 };
 var shownPayable2 = (slip) => {
+  if (slip.currency === "LRD" && slip.paymentMode) return { netPayable: slip.netPayable, netPayableUsd: null, netPayableLrd: slip.netPayable };
   if (slip.paymentMode === "cash") {
     return { netPayable: slip.netPayable, netPayableUsd: slip.netPayableUsd, netPayableLrd: slip.netPayableLrd };
   }
@@ -164606,6 +164771,7 @@ var historyRow = (personId, month, year) => {
   const amounts = slip ? {
     basicSalary: slip.basicSalary,
     transport: slip.transport,
+    allowance: slip.allowance ?? 0,
     grossSalary: slip.grossSalary,
     overtimePay: slip.overtimePay,
     miscellaneousEarning: slip.miscellaneousEarning,
@@ -164638,7 +164804,7 @@ var historyRow = (personId, month, year) => {
     position: month.position,
     departmentName: month.departmentName,
     ...amounts,
-    currency: PAYROLL_CURRENCY,
+    currency: currencyOf(slip?.currency ?? month.currency),
     status: slip?.status ?? "pending",
     paymentMode: slip?.paymentMode ?? null,
     orangeMoney: slip?.paymentMode === "online" ? month.orangeMoney : null
@@ -164711,12 +164877,13 @@ var buildPayrollSlip = (personId, year, month, source) => {
     dateOfBirth: source.dateOfBirth,
     photo: source.photo,
     period: toPayrollPeriodView({ periodYear: year, periodMonth: month }),
-    currency: PAYROLL_CURRENCY,
+    currency: currencyOf(run2?.currency ?? source.currency),
     status: run2?.status ?? "pending",
     paymentMode: run2?.paymentMode ?? null,
     earnings: run2 ? {
       basicSalary: run2.basicSalary,
       transport: run2.transport,
+      allowance: run2.allowance ?? 0,
       grossSalary: run2.grossSalary,
       overtimePay: run2.overtimePay,
       miscellaneousEarning: run2.miscellaneousEarning,
@@ -164752,10 +164919,10 @@ var buildPayrollSlip = (personId, year, month, source) => {
       netPayable: run2.netPayable
     } : { netEarnings: null, lessTotalOtherDeductions: null, netPayable: null },
     payment: {
-      payableCurrency: PAYROLL_CURRENCY,
-      netPayableUsd: run2?.paymentMode === "online" ? run2.netPayable : run2?.paymentMode === "cash" ? run2.netPayableUsd : null,
-      payableLrd: run2?.paymentMode === "cash" ? run2.payableLrd : null,
-      conversionRate: run2?.conversionRate ?? null,
+      payableCurrency: currencyOf(run2?.currency ?? source.currency),
+      netPayableUsd: run2?.currency === "LRD" ? null : run2?.paymentMode === "online" ? run2.netPayable : run2?.paymentMode === "cash" ? run2.netPayableUsd : null,
+      payableLrd: run2?.currency === "LRD" && run2.paymentMode ? run2.netPayable : run2?.paymentMode === "cash" ? run2.payableLrd : null,
+      conversionRate: run2?.currency === "LRD" ? null : run2?.conversionRate ?? null,
       orangeMoney: run2?.paymentMode === "online" ? source.orangeMoney : null
     }
   };
@@ -164806,6 +164973,7 @@ var basicView = (row) => ({
   basicSalary: row.basicSalary,
   currency: row.currency,
   transport: row.transport,
+  allowances: row.allowances ?? [],
   overtimeEligible: row.overtimeEligible,
   nssDeductionEnabled: row.nssDeductionEnabled,
   nssMaxAge: row.nssMaxAge,
@@ -164817,13 +164985,13 @@ var miscellaneousView = (row, period) => ({
   miscEarningDescription: row.miscEarningDescription,
   miscDeductions: row.miscDeductions,
   miscDeductionDescription: row.miscDeductionDescription,
-  currency: PAYROLL_CURRENCY,
+  currency: currencyOf(row.currency),
   payrollPeriod: toPayrollPeriodView(period)
 });
-var advanceView = (personId, salaryAdvance, period) => ({
+var advanceView = (personId, salaryAdvance, period, currency) => ({
   personId,
   salaryAdvance,
-  currency: PAYROLL_CURRENCY,
+  currency: currencyOf(currency),
   payrollPeriod: toPayrollPeriodView(period)
 });
 var openPeriodFor = async (payroll2, companyId, personId, timeZone) => {
@@ -164865,15 +165033,19 @@ var SetBasicSalaryUseCase = class {
     const nssDeductionEnabled = input.nssDeductionEnabled;
     const nssMaxAge = input.nssMaxAge;
     const unionDueDeductionEnabled = input.unionDueDeductionEnabled;
-    if (current && samePayrollMoney(current.basicSalary, input.basicSalary) && samePayrollMoney(current.transport, input.transport) && current.overtimeEligible === overtimeEligible && current.nssDeductionEnabled === nssDeductionEnabled && current.nssMaxAge === nssMaxAge && current.unionDueDeductionEnabled === unionDueDeductionEnabled) {
+    const currency = input.currency ?? current?.currency ?? PAYROLL_CURRENCY;
+    const allowances = input.allowances ?? current?.allowances ?? [];
+    if (current && JSON.stringify(current.allowances) === JSON.stringify(allowances) && current.currency === currency && samePayrollMoney(current.basicSalary, input.basicSalary) && samePayrollMoney(current.transport, input.transport) && current.overtimeEligible === overtimeEligible && current.nssDeductionEnabled === nssDeductionEnabled && current.nssMaxAge === nssMaxAge && current.unionDueDeductionEnabled === unionDueDeductionEnabled) {
       return basicView(current);
     }
     const saved = await this.payroll.saveBasicSalary({
       companyId,
       personId,
       userId: user.id,
+      currency,
       basicSalary: input.basicSalary,
       transport: input.transport,
+      allowances,
       overtimeEligible,
       nssDeductionEnabled,
       nssMaxAge,
@@ -164920,6 +165092,7 @@ var SetMiscellaneousUseCase = class {
   async execute(user, personId, input) {
     const companyId = requireCompanyId(user);
     await this.payroll.assertActiveEmployee(companyId, personId);
+    const currency = (await this.payroll.findBasicSalary(companyId, personId))?.currency;
     const period = await openPeriodFor(this.payroll, companyId, personId, user.timeZone);
     const next = {
       miscEarnings: input.miscEarnings,
@@ -164938,10 +165111,10 @@ var SetMiscellaneousUseCase = class {
       period
     );
     if (current && sameMiscellaneous(current, next)) {
-      return miscellaneousView(current, period);
+      return miscellaneousView({ ...current, currency }, period);
     }
     if (!current && next.miscEarnings === 0 && next.miscDeductions === 0) {
-      return miscellaneousView({ personId, ...next }, period);
+      return miscellaneousView({ personId, currency, ...next }, period);
     }
     const saved = await this.payroll.saveMiscellaneous({
       companyId,
@@ -164965,7 +165138,7 @@ var SetMiscellaneousUseCase = class {
         payload: { personId, payrollPeriod: toPayrollPeriodView(period), changes }
       });
     }
-    return miscellaneousView(saved, period);
+    return miscellaneousView({ ...saved, currency }, period);
   }
 };
 var SetSalaryAdvanceUseCase = class {
@@ -164975,16 +165148,17 @@ var SetSalaryAdvanceUseCase = class {
   async execute(user, personId, salaryAdvance) {
     const companyId = requireCompanyId(user);
     await this.payroll.assertActiveEmployee(companyId, personId);
+    const currency = (await this.payroll.findBasicSalary(companyId, personId))?.currency;
     const period = await openPeriodFor(this.payroll, companyId, personId, user.timeZone);
     const current = adjustmentForPeriod(
       await this.payroll.findAdjustments(companyId, personId),
       period
     );
     if (current && samePayrollMoney(current.salaryAdvance, salaryAdvance)) {
-      return advanceView(personId, current.salaryAdvance, period);
+      return advanceView(personId, current.salaryAdvance, period, currency);
     }
     if (!current && salaryAdvance === 0) {
-      return advanceView(personId, 0, period);
+      return advanceView(personId, 0, period, currency);
     }
     const saved = await this.payroll.saveSalaryAdvance({
       companyId,
@@ -165008,7 +165182,7 @@ var SetSalaryAdvanceUseCase = class {
         payload: { personId, payrollPeriod: toPayrollPeriodView(period), changes }
       });
     }
-    return advanceView(personId, saved.salaryAdvance, period);
+    return advanceView(personId, saved.salaryAdvance, period, currency);
   }
 };
 var GetPayrollYearSummaryUseCase = class {
@@ -165028,9 +165202,10 @@ var GetPayrollYearSummaryUseCase = class {
     return {
       personId,
       year,
-      currency: PAYROLL_CURRENCY,
+      currency: currencyOf(salary?.currency),
       basicSalary: salary?.basicSalary ?? null,
       transport: salary?.transport ?? 0,
+      allowances: salary?.allowances ?? [],
       overtimeEligible: salary?.overtimeEligible ?? false,
       nssDeductionEnabled: salary?.nssDeductionEnabled ?? false,
       nssMaxAge: salary?.nssMaxAge ?? PAYROLL_NSS_MAX_AGE_DEFAULT,
@@ -165202,9 +165377,11 @@ var payrollValues = (employee, amounts, descriptions, command, lrdPerUsd, now2) 
   personId: employee.personId,
   periodYear: command.period.periodYear,
   periodMonth: command.period.periodMonth,
+  currency: amounts.currency,
   lrdPerUsd: payrollRate(lrdPerUsd),
   basicSalary: payrollMoney(amounts.basicSalary),
   transportAllowance: payrollMoney(amounts.transportAllowance),
+  allowance: payrollMoney(amounts.allowance ?? 0),
   grossSalary: payrollMoney(amounts.grossSalary),
   hourlyRate: payrollRate(amounts.hourlyRate),
   overtimeEligible: amounts.overtimeEligible,
@@ -165248,9 +165425,11 @@ var payrollValues = (employee, amounts, descriptions, command, lrdPerUsd, now2) 
   updatedAt: now2
 });
 var storedPayrollSet = {
+  currency: sql`excluded.currency`,
   lrdPerUsd: sql`excluded.lrd_per_usd`,
   basicSalary: sql`excluded.basic_salary`,
   transportAllowance: sql`excluded.transport_allowance`,
+  allowance: sql`excluded.allowance`,
   grossSalary: sql`excluded.gross_salary`,
   hourlyRate: sql`excluded.hourly_rate`,
   overtimeEligible: sql`excluded.overtime_eligible`,
@@ -165314,8 +165493,10 @@ var listRunEmployees = async (tx, command, options) => {
       le.person_id,
       le.starts_on,
       le.ended_at,
+      s.currency,
       s.basic_salary::text as basic_salary,
       s.transport_allowance::text as transport_allowance,
+        s.allowances,
       coalesce(s.overtime_eligible, false) as overtime_eligible,
       coalesce(s.nss_deduction_enabled, false) as nss_deduction_enabled,
       coalesce(s.nss_max_age, ${PAYROLL_NSS_MAX_AGE_DEFAULT}) as nss_max_age,
@@ -165357,8 +165538,10 @@ var listRunEmployees = async (tx, command, options) => {
       personId: row.person_id,
       startsOn: row.starts_on,
       endedAt: row.ended_at,
+      currency: currencyOf(row.currency),
       basicSalary: row.basic_salary === null ? null : readPayrollMoney(row.basic_salary),
       transport: row.transport_allowance === null ? 0 : readPayrollMoney(row.transport_allowance),
+      allowance: allowanceTotal(row.allowances),
       overtimeEligible: row.overtime_eligible,
       nssDeductionEnabled: row.nss_deduction_enabled,
       nssMaxAge: Number(row.nss_max_age),
@@ -165741,8 +165924,10 @@ var executePayrollRun = async (tx, command) => {
     });
     const adjustment = adjustments.get(employee.personId);
     const amounts = calculateEmployeePayroll({
+      currency: employee.currency,
       basicSalary: employee.basicSalary,
       transport: employee.transport,
+      allowance: employee.allowance,
       overtimeEligible: employee.overtimeEligible,
       nssDeductionEnabled: employee.nssDeductionEnabled,
       nssMaxAge: employee.nssMaxAge,
@@ -165862,8 +166047,10 @@ var previewEmployeePayrollMonth = async (tx, input) => {
   });
   const adjustment = adjustments.get(employee.personId);
   const amounts = calculateEmployeePayroll({
+    currency: employee.currency,
     basicSalary: employee.basicSalary,
     transport: employee.transport,
+      allowance: employee.allowance,
     overtimeEligible: employee.overtimeEligible,
     nssDeductionEnabled: employee.nssDeductionEnabled,
     nssMaxAge: employee.nssMaxAge,
@@ -165979,6 +166166,7 @@ var toSalary = (row) => ({
   basicSalary: readPayrollMoney(row.basicSalary),
   currency: row.currency,
   transport: readPayrollMoney(row.transportAllowance),
+  allowances: Array.isArray(row.allowances) ? row.allowances : [],
   overtimeEligible: row.overtimeEligible,
   nssDeductionEnabled: row.nssDeductionEnabled,
   nssMaxAge: row.nssMaxAge,
@@ -166052,8 +166240,9 @@ var PayrollRepository = class {
         companyId: input.companyId,
         personId: input.personId,
         basicSalary,
-        currency: PAYROLL_CURRENCY,
+        currency: currencyOf(input.currency),
         transportAllowance,
+        allowances: input.allowances ?? [],
         overtimeEligible: input.overtimeEligible,
         nssDeductionEnabled: input.nssDeductionEnabled,
         nssMaxAge: input.nssMaxAge,
@@ -166063,8 +166252,9 @@ var PayrollRepository = class {
         target: [employeeSalaries.companyId, employeeSalaries.personId],
         set: {
           basicSalary,
-          currency: PAYROLL_CURRENCY,
+          currency: currencyOf(input.currency),
           transportAllowance,
+        allowances: input.allowances ?? [],
           overtimeEligible: input.overtimeEligible,
           nssDeductionEnabled: input.nssDeductionEnabled,
           nssMaxAge: input.nssMaxAge,
@@ -166096,6 +166286,8 @@ var PayrollRepository = class {
         eq(employeePayrolls.companyId, companyId),
         eq(employeePayrolls.personId, personId),
         eq(employeePayrolls.periodYear, year),
+        /* months run in another currency are not added to this total */
+        sql`coalesce(${employeePayrolls.currency}, 'USD') = coalesce((select es.currency from employee_salaries es where es.company_id = ${employeePayrolls.companyId} and es.person_id = ${employeePayrolls.personId} limit 1), 'USD')`,
         or2(
           inArray(employeePayrolls.status, ["unpaid", "paid", "calculated"]),
           and(eq(employeePayrolls.status, "pending"), eq(employeePayrolls.paymentMode, "online"))
@@ -166463,8 +166655,10 @@ var PayrollRepository = class {
     if (personIds.length === 0) return [];
     const rows = await db.select({
       personId: employeePayrolls.personId,
+      currency: employeePayrolls.currency,
       basicSalary: employeePayrolls.basicSalary,
       transport: employeePayrolls.transportAllowance,
+      allowance: employeePayrolls.allowance,
       grossSalary: employeePayrolls.grossSalary,
       overtimePay: employeePayrolls.overtimePay,
       miscellaneousEarning: employeePayrolls.miscellaneousEarning,
@@ -166503,8 +166697,10 @@ var PayrollRepository = class {
     const money6 = (value) => value === null ? 0 : readPayrollMoney(value);
     return rows.map((row) => ({
       personId: row.personId,
+      currency: currencyOf(row.currency),
       basicSalary: money6(row.basicSalary),
       transport: money6(row.transport),
+      allowance: money6(row.allowance),
       grossSalary: money6(row.grossSalary),
       overtimePay: money6(row.overtimePay),
       miscellaneousEarning: money6(row.miscellaneousEarning),
@@ -166661,6 +166857,7 @@ var PayrollRepository = class {
       const stored = await tx.select({
         personId: employeePayrolls.personId,
         netPayable: employeePayrolls.netPayable,
+        currency: employeePayrolls.currency,
         lrdPerUsd: employeePayrolls.lrdPerUsd
       }).from(employeePayrolls).where(
         and(
@@ -166678,7 +166875,7 @@ var PayrollRepository = class {
       for (const row of stored) {
         const net2 = row.netPayable === null ? 0 : readPayrollMoney(row.netPayable);
         const rate = row.lrdPerUsd === null ? PAYROLL_DEFAULT_LRD_PER_USD : readPayrollRate(row.lrdPerUsd);
-        const amounts = input.paymentMode === "cash" ? splitNetPayable(net2, rate) : { usd: net2, lrd: 0 };
+        const amounts = input.paymentMode === "cash" ? splitNetPayable(net2, rate, row.currency) : row.currency === "LRD" ? { usd: 0, lrd: net2 } : { usd: net2, lrd: 0 };
         await tx.update(employeePayrolls).set({
           netPayableUsd: payrollMoney(amounts.usd),
           netPayableLrd: payrollMoney(amounts.lrd),
@@ -166823,8 +167020,10 @@ var queryEmployeePayrollHistory = async (companyId, personId, year) => {
       p.orange_money_msisdn,
       ep.status,
       ep.payment_mode,
+      case when ep.basic_salary is null then (select es.currency from employee_salaries es where es.company_id = ${companyId}::uuid and es.person_id = ${personId}::uuid limit 1) else ep.currency end as pay_currency,
       ep.basic_salary::text as basic_salary,
       ep.transport_allowance::text as transport,
+      ep.allowance::text as allowance,
       ep.gross_salary::text as gross_salary,
       ep.overtime_pay::text as overtime_pay,
       ep.miscellaneous_earning::text as miscellaneous_earning,
@@ -166873,8 +167072,10 @@ var queryEmployeePayrollHistory = async (companyId, personId, year) => {
     const paymentMode = row.payment_mode === "cash" || row.payment_mode === "online" ? row.payment_mode : null;
     const slip = payrollWasRun(row.status, paymentMode) ? {
       personId,
+      currency: currencyOf(row.pay_currency),
       basicSalary: money6(row.basic_salary),
       transport: money6(row.transport),
+      allowance: money6(row.allowance),
       grossSalary: money6(row.gross_salary),
       overtimePay: money6(row.overtime_pay),
       miscellaneousEarning: money6(row.miscellaneous_earning),
@@ -166905,6 +167106,7 @@ var queryEmployeePayrollHistory = async (companyId, personId, year) => {
     } : null;
     return [{
       month: Number(row.month),
+      currency: currencyOf(row.pay_currency),
       position: row.position_name,
       departmentName: row.department_name,
       employeeName: personName5(row.first_name, row.middle_name, row.last_name),
@@ -166964,8 +167166,10 @@ var queryEmployeePayrollSlip = async (companyId, personId, year, month) => {
       ep.status,
       ep.payment_mode,
       ep.lrd_per_usd::text as lrd_per_usd,
+      case when ep.basic_salary is null then (select es.currency from employee_salaries es where es.company_id = ${companyId}::uuid and es.person_id = ${personId}::uuid limit 1) else ep.currency end as pay_currency,
       ep.basic_salary::text as basic_salary,
       ep.transport_allowance::text as transport,
+      ep.allowance::text as allowance,
       ep.gross_salary::text as gross_salary,
       ep.overtime_pay::text as overtime_pay,
       ep.miscellaneous_earning::text as miscellaneous_earning,
@@ -167022,14 +167226,17 @@ var queryEmployeePayrollSlip = async (companyId, personId, year, month) => {
     employeeName: personName5(row.first_name, row.middle_name, row.last_name),
     employeeCode: row.employee_code,
     branchName: row.branch_name,
+    currency: currencyOf(row.pay_currency),
     position: row.position_name,
     departmentName: row.department_name,
     dateOfBirth: row.date_of_birth,
     photo: presented.photo,
     orangeMoney: row.orange_money_msisdn?.trim() || null,
     run: ran ? {
+      currency: currencyOf(row.pay_currency),
       basicSalary: money6(row.basic_salary),
       transport: money6(row.transport),
+      allowance: money6(row.allowance),
       grossSalary: money6(row.gross_salary),
       overtimePay: money6(row.overtime_pay),
       miscellaneousEarning: money6(row.miscellaneous_earning),
@@ -167102,8 +167309,10 @@ var listPayrollEmployees = async (input) => {
         le.orange_money_msisdn,
         c.employee_code,
         c.worker_category_id,
+        s.currency,
         s.basic_salary::text as basic_salary,
         s.transport_allowance::text as transport_allowance,
+        s.allowances,
         pos.name as position_name,
         dep.name as department_name
       from latest_employment le
@@ -167166,8 +167375,10 @@ var listPayrollEmployees = async (input) => {
       startsOn: row.starts_on,
       endedAt: row.ended_at,
       workerCategoryId: row.worker_category_id,
+      currency: currencyOf(row.currency),
       basicSalary: row.basic_salary === null ? null : readPayrollMoney(row.basic_salary),
       transport: row.transport_allowance === null ? 0 : readPayrollMoney(row.transport_allowance),
+      allowance: allowanceTotal(row.allowances),
       positionName: row.position_name,
       departmentName: row.department_name,
       orangeMoney: row.orange_money_msisdn?.trim() || null
@@ -167569,6 +167780,7 @@ var payableEmployeesOf = (rows) => {
       employeeCode: row.employee_code,
       employeeName: personName5(row.first_name, row.middle_name, row.last_name),
       position: row.position_name,
+      currency: currencyOf(row.currency),
       basicSalary: money6(row.basic_salary),
       grossEarnings: money6(row.gross_earnings),
       totalDeduction: money6(row.total_deduction),
@@ -167609,6 +167821,7 @@ var listPayableEmployees = async (executor, input) => {
         p.middle_name,
         p.last_name,
         pos.name as position_name,
+        ep.currency,
         ep.basic_salary::text as basic_salary,
         ep.gross_earnings::text as gross_earnings,
         ep.total_deduction::text as total_deduction,
@@ -167714,6 +167927,7 @@ var toBasicSalary = (salary) => ({
   basicSalary: salary.basicSalary,
   currency: salary.currency,
   transport: salary.transport,
+  allowances: salary.allowances,
   overtimeEligible: salary.overtimeEligible,
   nssDeductionEnabled: salary.nssDeductionEnabled,
   nssMaxAge: salary.nssMaxAge,
@@ -167785,6 +167999,7 @@ var toPayrollYearSummary = (summary) => ({
   currency: summary.currency,
   basicSalary: summary.basicSalary,
   transport: summary.transport,
+  allowances: summary.allowances,
   overtimeEligible: summary.overtimeEligible,
   nssDeductionEnabled: summary.nssDeductionEnabled,
   nssMaxAge: summary.nssMaxAge,
@@ -168141,7 +168356,9 @@ var payrollYearSummaryQuerySchema = external_exports.strictObject({
 });
 var setBasicSalarySchema = external_exports.strictObject({
   basicSalary: money4(0).positive("Basic salary must be greater than zero"),
+  currency: external_exports.enum(PAYROLL_CURRENCIES).optional(),
   transport: money4(0).default(0),
+  allowances: external_exports.array(external_exports.strictObject({ name: external_exports.string().trim().min(1, "Write the allowance name").max(80), amount: money4(0).positive("Amount must be greater than zero") })).max(20).optional(),
   overtimeEligible: external_exports.boolean().default(false),
   nssDeductionEnabled: external_exports.boolean().default(false),
   nssMaxAge: external_exports.number().int("Age must be a whole number").min(1, "Age must be at least 1").max(PAYROLL_NSS_MAX_AGE_LIMIT, "Age is too large").default(PAYROLL_NSS_MAX_AGE_DEFAULT),
@@ -168397,6 +168614,7 @@ var round25 = (value) => Math.round(value * 100) / 100;
 var SUM_KEYS = [
   "basicSalary",
   "transportAllowance",
+  "allowance",
   "grossSalary",
   "totalWorkingDays",
   "totalWorkingHours",
@@ -168473,8 +168691,8 @@ var withoutLoan = (amounts) => {
     loanEmi: 0,
     totalOtherDeductions: round25(amounts.totalOtherDeductions - amounts.loanEmi),
     netPayable,
-    netPayableUsd: netPayable,
-    netPayableLrd: 0
+    netPayableUsd: amounts.currency === "LRD" ? 0 : netPayable,
+    netPayableLrd: amounts.currency === "LRD" ? netPayable : 0
   };
 };
 var withoutMedical = (amounts) => {
@@ -168485,12 +168703,13 @@ var withoutMedical = (amounts) => {
     medicalFee: 0,
     totalOtherDeductions: round25(amounts.totalOtherDeductions - amounts.medicalFee),
     netPayable,
-    netPayableUsd: netPayable,
-    netPayableLrd: 0
+    netPayableUsd: amounts.currency === "LRD" ? 0 : netPayable,
+    netPayableLrd: amounts.currency === "LRD" ? netPayable : 0
   };
 };
 var sumPayroll = (rows) => {
-  const [first, ...rest] = rows;
+  /* the settlement is paid in the currency of the last month */
+  const [first] = [...rows].reverse();
   if (!first) {
     return emptyPayroll("2026-10-31", PAYROLL_DEFAULT_LRD_PER_USD);
   }
@@ -168498,14 +168717,15 @@ var sumPayroll = (rows) => {
   for (const key of SUM_KEYS) {
     summed[key] = round25(rows.reduce((total, row) => total + row[key], 0));
   }
-  if (rest.length === 0) return summed;
   return summed;
 };
 var toAmounts = (amounts, lrdPerUsd, descriptions) => {
-  const split = splitNetPayable(amounts.netPayable, lrdPerUsd);
+  const split = splitNetPayable(amounts.netPayable, lrdPerUsd, amounts.currency);
   return {
+    currency: amounts.currency,
     basicSalary: amounts.basicSalary,
     transportAllowance: amounts.transportAllowance,
+    allowance: amounts.allowance ?? 0,
     grossSalary: amounts.grossSalary,
     overtimePay: amounts.overtimePay,
     miscellaneousEarning: amounts.miscellaneousEarning,
@@ -168556,6 +168776,7 @@ var payrollPreview = (amounts, loanDeduction) => {
     absentDays: amounts?.absentDays ?? 0,
     basicSalary: hasSalary ? basic : null,
     transport: hasSalary ? amounts?.transportAllowance ?? 0 : 0,
+    allowance: hasSalary ? amounts?.allowance ?? 0 : 0,
     grossSalary: hasSalary ? amounts?.grossSalary ?? null : null,
     overtimePay: amounts?.overtimePay ?? 0,
     miscellaneousEarning: amounts?.miscellaneousEarning ?? 0,
@@ -168682,7 +168903,7 @@ var FinalSettlementRepository = class {
           lastWorkingDay: row.lastWorkingDay,
           status: row.status,
           ...preview,
-          currency: PAYROLL_CURRENCY,
+          currency: currencyOf(amounts?.currency),
           loanOutstanding,
           documents: documents2.get(row.id) ?? []
         });
@@ -168835,9 +169056,11 @@ var FinalSettlementRepository = class {
     const periodMonth = Number(lastWorkingDay.slice(5, 7));
     const note = (amount, text2) => amount > 0 && text2?.trim() ? text2.trim().slice(0, 500) : null;
     const money6 = {
+      currency: currencyOf(amounts.currency),
       lrdPerUsd: payrollRate(amounts.lrdPerUsd),
       basicSalary: payrollMoney(amounts.basicSalary),
       transportAllowance: payrollMoney(amounts.transportAllowance),
+  allowance: payrollMoney(amounts.allowance ?? 0),
       grossSalary: payrollMoney(amounts.grossSalary),
       totalWorkingDays: payrollMoney(amounts.totalWorkingDays),
       totalWorkingHours: payrollMoney(amounts.totalWorkingHours),
@@ -168901,6 +169124,7 @@ var FinalSettlementRepository = class {
     const periodMonth = Number(lastWorkingDay.slice(5, 7));
     const [slip] = await tx.select({
       netPayable: employeePayrolls.netPayable,
+      currency: employeePayrolls.currency,
       lrdPerUsd: employeePayrolls.lrdPerUsd,
       lockedAt: employeePayrolls.lockedAt
     }).from(employeePayrolls).where(
@@ -168914,7 +169138,7 @@ var FinalSettlementRepository = class {
     if (!slip) return;
     const net2 = slip.netPayable === null ? 0 : Number(slip.netPayable);
     const rate = slip.lrdPerUsd === null ? PAYROLL_DEFAULT_LRD_PER_USD : readPayrollRate(slip.lrdPerUsd);
-    const payable = paymentMode === "cash" ? splitNetPayable(net2, rate) : { usd: net2, lrd: 0 };
+    const payable = paymentMode === "cash" ? splitNetPayable(net2, rate, slip.currency) : slip.currency === "LRD" ? { usd: 0, lrd: net2 } : { usd: net2, lrd: 0 };
     await tx.update(employeePayrolls).set({
       netPayableUsd: payrollMoney(payable.usd),
       netPayableLrd: payrollMoney(payable.lrd),
@@ -169576,6 +169800,110 @@ var router32 = import_express32.default.Router();
 router32.use(authMiddleware, requireCompanyMiddleware);
 router32.use("/final-settlements", finalSettlement_routes_default);
 var person2 = validate(payrollPersonParamsSchema, "params");
+/* Payroll dashboard and the bulk salary page: everything of the companies this user can open, in one read */
+var ownCompanyIds = async (req) => (await new ListGroupCompaniesUseCase(orgRepository).execute(userOf7(req))).map((row) => row.id);
+router32.get("/overview", async (req, res, next) => {
+  try {
+    const ids = await ownCompanyIds(req);
+    if (ids.length === 0) return res.success({ people: [], runs: [], due: [] });
+    /* a month closed by a Full & Final Settlement belongs to that page, as in the Payroll list */
+    const settled = (company, person, day) => sql`exists (select 1 from final_settlement_months fsm inner join final_settlements fs on fs.id = fsm.settlement_id where fs.company_id = ${company} and fs.person_id = ${person} and make_date(fsm.period_year, fsm.period_month, 1) = ${day})`;
+    const list = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+    const read = async (query) => (await db.execute(query)).rows;
+    const people = await read(sql`
+      with job as (
+        select distinct on (e.company_id, e.person_id) e.*
+        from employments e
+        where e.company_id in (${list}) and e.starts_on <= current_date and (e.ended_at is null or e.ended_at >= current_date)
+        order by e.company_id, e.person_id, e.starts_on desc, e.created_at desc
+      )
+      select j.person_id as id, j.company_id, k.employee_code as code, p.first_name, p.middle_name, p.last_name, c.name as company, d.name as department, x.name as position,
+        (select sd.name from sub_departments sd where sd.id = x.sub_department_id) as sub, j.starts_on::text as since,
+        s.basic_salary::float8 as basic, s.transport_allowance::float8 as transport, s.allowances, s.currency
+      from job j
+      inner join persons p on p.id = j.person_id
+      inner join companies c on c.id = j.company_id
+      inner join lateral (select ec.employee_code from employment_contracts ec where ec.company_id = j.company_id and ec.person_id = j.person_id order by ec.starts_on desc limit 1) k on true
+      left join departments d on d.id = j.department_id
+      left join positions x on x.id = j.position_id
+      left join employee_salaries s on s.company_id = j.company_id and s.person_id = j.person_id
+      order by lower(p.first_name), lower(p.last_name)`);
+    const runs = await read(sql`
+      select ep.company_id, co.name as company, coalesce(d.name, 'No department') as department, ep.period_year as y, ep.period_month as m, coalesce(ep.currency, 'USD') as currency, ep.status::text as status,
+        count(*)::int as people, coalesce(sum(ep.gross_earnings), 0)::float8 as gross, coalesce(sum(ep.net_payable), 0)::float8 as net,
+        coalesce(sum(ep.basic_salary), 0)::float8 as basic, coalesce(sum(ep.overtime_pay), 0)::float8 as overtime,
+        coalesce(sum(ep.income_tax), 0)::float8 as tax, coalesce(sum(ep.nss_deduction), 0)::float8 as nss, coalesce(sum(ep.union_due_deduction), 0)::float8 as dues,
+        coalesce(sum(coalesce(ep.absent_deduction, 0) + coalesce(ep.unpaid_leave_deduction, 0) + coalesce(ep.shortage_deduction, 0)), 0)::float8 as absence,
+        coalesce(sum(ep.loan_emi), 0)::float8 as loans, coalesce(sum(ep.salary_advance), 0)::float8 as advance,
+        coalesce(sum(coalesce(ep.medical_fee, 0) + coalesce(ep.miscellaneous_deduction, 0)), 0)::float8 as other
+      from employee_payrolls ep
+      inner join companies co on co.id = ep.company_id
+      left join lateral (
+        select e.department_id from employments e where e.company_id = ep.company_id and e.person_id = ep.person_id
+          and e.starts_on <= (make_date(ep.period_year, ep.period_month, 1) + interval '1 month - 1 day')::date
+        order by e.starts_on desc, e.created_at desc limit 1
+      ) j on true
+      left join departments d on d.id = j.department_id
+      where ep.company_id in (${list}) and ep.basic_salary is not null and not ${settled(sql`ep.company_id`, sql`ep.person_id`, sql`make_date(ep.period_year, ep.period_month, 1)`)}
+      group by 1, 2, 3, 4, 5, 6, 7`);
+    /* people of the Payroll list who have no payroll in a month that was run: employed and under contract in that month, not settled */
+    const due = await read(sql`
+      with months as (select distinct company_id, period_year as y, period_month as m, make_date(period_year, period_month, 1) as a, (make_date(period_year, period_month, 1) + interval '1 month - 1 day')::date as z from employee_payrolls where company_id in (${list}) and basic_salary is not null)
+      select co.name as company, t.y, t.m, coalesce(s.currency, 'USD') as currency, count(distinct e.person_id)::int as people
+      from months t
+      inner join companies co on co.id = t.company_id
+      inner join employments e on e.company_id = t.company_id and e.starts_on <= t.z and (e.ended_at is null or e.ended_at >= t.a)
+      left join employee_salaries s on s.company_id = e.company_id and s.person_id = e.person_id
+      where exists (select 1 from employment_contracts ec where ec.company_id = e.company_id and ec.person_id = e.person_id and ec.starts_on <= t.z and (ec.ends_on is null or ec.ends_on >= t.a))
+        and not exists (select 1 from employee_payrolls ep where ep.company_id = e.company_id and ep.person_id = e.person_id and ep.period_year = t.y and ep.period_month = t.m and ep.basic_salary is not null)
+        and not ${settled(sql`e.company_id`, sql`e.person_id`, sql`t.a`)}
+      group by 1, 2, 3, 4`);
+    /* one row per employee and month, for the payroll dashboard (hx-paydash.js) */
+    const pays = await read(sql`
+      select ep.person_id as id, ep.company_id, co.name as company, coalesce(d.name, 'No department') as department, ep.period_year as y, ep.period_month as m, coalesce(ep.currency, 'USD') as currency, ep.status::text as status,
+        concat_ws(' ', p.first_name, p.middle_name, p.last_name) as name, coalesce(ep.gross_earnings, 0)::float8 as gross, coalesce(ep.net_payable, 0)::float8 as net, coalesce(ep.basic_salary, 0)::float8 as basic,
+        coalesce(ep.transport_allowance, 0)::float8 as transport, coalesce(ep.allowance, 0)::float8 as allowance, coalesce(ep.leave_encashment_earning, 0)::float8 as leave, coalesce(ep.miscellaneous_earning, 0)::float8 as misc,
+        coalesce(ep.income_tax, 0)::float8 as tax, coalesce(ep.nss_deduction, 0)::float8 as nss, coalesce(ep.union_due_deduction, 0)::float8 as dues,
+        (coalesce(ep.absent_deduction, 0) + coalesce(ep.unpaid_leave_deduction, 0) + coalesce(ep.shortage_deduction, 0))::float8 as absence,
+        coalesce(ep.loan_emi, 0)::float8 as loans, coalesce(ep.salary_advance, 0)::float8 as advance, (coalesce(ep.medical_fee, 0) + coalesce(ep.miscellaneous_deduction, 0))::float8 as other
+      from employee_payrolls ep
+      inner join companies co on co.id = ep.company_id
+      inner join persons p on p.id = ep.person_id
+      left join lateral (
+        select e.department_id from employments e where e.company_id = ep.company_id and e.person_id = ep.person_id
+          and e.starts_on <= (make_date(ep.period_year, ep.period_month, 1) + interval '1 month - 1 day')::date
+        order by e.starts_on desc, e.created_at desc limit 1
+      ) j on true
+      left join departments d on d.id = j.department_id
+      where ep.company_id in (${list}) and ep.basic_salary is not null and not ${settled(sql`ep.company_id`, sql`ep.person_id`, sql`make_date(ep.period_year, ep.period_month, 1)`)}`);
+    /* like that page, first open a settlement for everyone whose contract has ended */
+    for (const id of ids) await db.transaction((tx) => settlements.ensurePending(tx, id));
+    const finals = await read(sql`
+      select co.name as company, fs.status::text as status, coalesce(es.currency, 'USD') as currency, count(*)::int as people, coalesce(sum((fs.calculation->'amounts'->>'netPayable')::numeric), 0)::float8 as net
+      from final_settlements fs inner join companies co on co.id = fs.company_id left join employee_salaries es on es.company_id = fs.company_id and es.person_id = fs.person_id
+      where fs.company_id in (${list}) group by 1, 2, 3`);
+    res.success({ people, runs, due, pays, finals });
+  } catch (error51) {
+    next(error51);
+  }
+});
+/* many salaries in one go: all of them are saved, or none */
+router32.post("/salaries/bulk", validate(external_exports.strictObject({ items: external_exports.array(external_exports.strictObject({ personId: uuidSchema, companyId: uuidSchema, from: money4(0), to: money4(0).positive("The new salary must be greater than zero") })).min(1).max(1e3) })), async (req, res, next) => {
+  try {
+    const ids = new Set(await ownCompanyIds(req)), user = userOf7(req), items = req.validatedBody.items;
+    if (items.some((x8) => !ids.has(x8.companyId))) throw createError("You cannot change salaries of this company", HttpStatus.FORBIDDEN, ERROR_CODES.VALIDATION_ERROR);
+    await db.transaction(async (tx) => {
+      for (const x8 of items) {
+        const [row] = await tx.update(employeeSalaries).set({ basicSalary: String(x8.to), updatedBy: user.id, updatedAt: /* @__PURE__ */ new Date() }).where(and(eq(employeeSalaries.companyId, x8.companyId), eq(employeeSalaries.personId, x8.personId), eq(employeeSalaries.basicSalary, String(x8.from.toFixed(2))))).returning();
+        if (!row) throw createError("A salary was changed in the meantime. Open the list again and retry.", HttpStatus.CONFLICT, ERROR_CODES.CONFLICT);
+      }
+    });
+    for (const x8 of items) await recordActivity({ groupId: user.groupId, companyId: x8.companyId, actorUserId: user.id, action: "payroll.basic_salary_set", entityType: "employee_salary", entityId: x8.personId, payload: { personId: x8.personId, changes: { basicSalary: { from: x8.from, to: x8.to } } } });
+    res.success({ saved: items.length }, "Salaries saved");
+  } catch (error51) {
+    next(error51);
+  }
+});
 router32.get("/adjustments/import/template", downloadPayrollAdjustmentImportTemplate);
 router32.post(
   "/adjustments/import/upload",
@@ -172600,7 +172928,7 @@ init_dirname();
 init_process2();
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var RELATIONS = {
-  positionId: { kind: "position", label: "Position" },
+  positionId: { kind: "position", label: "Sub-Department" },
   departmentId: { kind: "department", label: "Department" },
   branchId: { kind: "branch", label: "Branch" },
   workerCategoryId: { kind: "workerCategory", label: "Worker category" },
@@ -172872,7 +173200,7 @@ var highlightsOf = (payload) => {
   const candidates = [
     ["Person", personName7(payload)],
     ["Employee", named2(payload.person) ?? named2(payload.personId)],
-    ["Position", named2(payload.position) ?? named2(payload.positionId)],
+    ["Sub-Department", named2(payload.position) ?? named2(payload.positionId)],
     ["Department", named2(payload.department) ?? named2(payload.departmentId)],
     ["Shift", named2(payload.shiftId) ?? named2(payload.toShiftId)],
     ["Worker category", named2(payload.workerCategory) ?? named2(payload.workerCategoryId)],

@@ -21,6 +21,11 @@ button.em-h:focus-visible{outline:2px solid #253555;outline-offset:1px}
 .em-i{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:6px 12px 6px 28px;border:0;border-radius:999px;background:none;font:500 12px/16px Montserrat,system-ui,sans-serif;color:#3d3d3d;text-align:left;cursor:pointer}
 .em-i:hover{background:#e8ecf6}
 .em-i.on{background:#253555;color:#fff}
+.em-i span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.em-l{margin:6px 12px 0;font-size:12px;line-height:16px;font-weight:500;color:#6d6d6d}
+.em-i.st{background:#dfe7f5;color:#253555;font-weight:600}
+.em-g.here .em-h{color:#253555}
+.em-g.shut.here .em-h{background:#dfe7f5}
 .em-i:focus-visible{outline:2px solid #253555;outline-offset:1px}
 .em-i i{font-style:normal;min-width:20px;padding:0 6px;border-radius:999px;background:#e8ecf6;color:#253555;text-align:center;line-height:18px}
 .em-n{margin:4px 12px;font-size:12px;color:#6d6d6d}

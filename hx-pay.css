@@ -1,0 +1,92 @@
+/* Payroll dashboard */
+.py-f{display:flex;align-items:center;gap:8px;margin-left:auto}
+.py-wait{padding:48px 16px;text-align:center;font-size:14px;color:#6d6d6d}
+.py .rd-k>div{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:12px;align-items:center;padding:14px 16px;border:1px solid var(--sl-line);border-radius:24px;background:#fff;color:var(--sl-ink);min-width:0}
+.py .rd-k>div{padding:14px 12px;column-gap:10px}.py .rd-k b{font-size:17px;letter-spacing:-.01em;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.py .rd-k b em{font-style:normal;font-size:13px;font-weight:500;color:var(--sl-mut)}
+.py-lg{display:flex;gap:16px;font-size:12px;line-height:16px;font-weight:500;color:var(--sl-mut)}.py-lg span{white-space:nowrap;display:flex;align-items:center;gap:6px}.py-lg i{width:10px;height:10px;border-radius:3px;background:#345995}.py-lg i.d{background:#b6cae8}
+.py-ch{flex:1;min-height:0;display:flex;gap:12px}
+.py-ax{display:flex;flex-direction:column;justify-content:space-between;padding-bottom:22px;margin-top:-6px;font-size:11px;line-height:12px;color:var(--sl-mut);text-align:right;min-width:28px}
+.py-bars{position:relative;flex:1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:repeating-linear-gradient(to bottom,var(--sl-line) 0 1px,transparent 1px 25%) 0 0/100% calc(100% - 24px) no-repeat;min-width:0}
+.py-bars>div{display:flex;flex-direction:column;align-items:center;min-height:0;border-radius:12px 12px 0 0;outline-offset:-2px}.py-bars>div:not(.no):hover{background:rgba(52,89,149,.06)}
+.py-bars p{flex:1;min-height:0;width:44px;margin:0;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;border-bottom:1px solid #cbd5e8}
+.py-bars u{display:block;background:#345995;min-height:2px}.py-bars u.d{background:#b6cae8;border-radius:6px 6px 0 0}
+.py-bars span{height:24px;padding-top:6px;font-size:12px;line-height:16px;font-weight:500;color:var(--sl-mut)}.py-bars span.on{color:var(--sl-ink);font-weight:600}.py-bars small{margin:0 -8px 6px;font-size:11px;color:#8a94a6;text-align:center;white-space:nowrap}
+.py-sb{display:flex;gap:2px;height:12px;border-radius:6px;overflow:hidden;flex-shrink:0}.py-sb i{min-width:3px}
+.py i.g{background:#15803d}.py i.p{background:#7c5cc4}.py i.r{background:#c2410c}.py i.n{background:#cbd5e1}
+.py-sl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;justify-content:space-evenly}.py-sl li{display:flex;align-items:center;gap:12px;min-height:40px}.py-sl li>i{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+.py-sl span{flex:1;min-width:0;font-size:12px;line-height:16px;color:var(--sl-mut)}.py-sl span b{display:block;font-size:13px;line-height:18px;font-weight:600;color:var(--sl-ink)}.py-sl em{font-style:normal;font-size:13px;font-weight:600;color:var(--sl-ink);font-variant-numeric:tabular-nums}
+.py-hb{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;margin-right:-8px;padding-right:8px;scrollbar-width:thin;scrollbar-color:var(--sl-soft) transparent}
+.py-hb p{display:flex;justify-content:space-between;gap:12px;margin:0 0 5px;font-size:12px;line-height:16px;font-weight:500;color:var(--sl-ink)}.py-hb p span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.py-hb b{font-weight:600;white-space:nowrap}
+.py-hb i{display:block;height:8px;border-radius:4px;background:var(--sl-line);overflow:hidden}.py-hb u{display:block;height:100%;border-radius:4px;background:#345995}
+/* Salary increment and performance */
+.py-b{display:flex;flex-direction:column;min-height:0;overflow:hidden!important}
+.py-tb{display:flex;align-items:center;gap:8px;flex-shrink:0;padding-bottom:12px}.py-tb>p{margin:0 auto 0 0;font-size:16px;line-height:24px;font-weight:600;color:var(--sl-ink);white-space:nowrap}
+.py-q{display:flex;align-items:center;gap:8px;width:230px;height:36px;padding:0 14px;border:1px solid var(--sl-line);border-radius:18px;color:#6d6d6d}.py-q:focus-within{border-color:#253555}.py-q input{flex:1;min-width:0;border:0;outline:0;background:none;font:500 13px/20px Montserrat,sans-serif;color:#3d3d3d}
+.py-tb .hx-select{width:auto;max-width:190px;height:36px;padding:0 34px 0 14px;border:1px solid var(--sl-line);border-radius:18px;appearance:none;-webkit-appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23253555' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 12px center no-repeat;font:500 13px/20px Montserrat,sans-serif;color:#3d3d3d;text-overflow:ellipsis}.py-tb .hx-select:focus-visible{outline:2px solid #253555;outline-offset:1px}
+.py-tw{flex:1;min-height:0;overflow:auto;padding-bottom:110px;scrollbar-width:thin}
+.py-t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:18px;color:#6d6d6d}
+.py-t th,.py-t td{padding:0 8px 4px 0;background:#fff;text-align:left;font-weight:500;white-space:nowrap}.py-t th{position:sticky;top:0;z-index:2;padding-bottom:6px;color:#3d3d3d}
+.py-t :is(th,td)>div{display:flex;align-items:center;gap:6px;height:36px;padding:0 11px;border:1px solid var(--sl-line);border-radius:12px;font-variant-numeric:tabular-nums}.py-t th>div{background:#f4f6fb}
+.py-t :is(th,td):is(:first-child,:last-child)>div{justify-content:center}.py-t :is(th,td):last-child{position:sticky;right:0;padding-right:0;padding-left:0}.py-t th:last-child{z-index:3}
+.py-t tr.on td>div{background:#f4f6fb;border-color:#253555;box-shadow:inset 0 0 0 .5px #253555}.py-t tbody tr:hover td>div{background:#f8f9fc}.py-t tbody tr.on:hover td>div{background:#eef2fa}
+.py-t td b{font-weight:600;color:#3d3d3d}.py-t small{font-size:11px;color:#6d6d6d}.py-mu{color:#767676;font-size:12px}.py-t .hx-check{margin:0}
+.py-more{position:sticky;left:0;display:flex;justify-content:center;padding:12px 0}
+.py-st{display:flex;flex-direction:column;gap:12px}.py-st[hidden],.py-by[hidden]{display:none!important}.py-by{display:flex;flex-direction:column;gap:12px}
+.py-nt{margin:0;padding:0 4px;font-size:12px;line-height:17px;color:#6d6d6d}
+.py-sum{display:flex;flex-direction:column;gap:8px}.py-sum>div{display:grid;grid-template-columns:1fr auto;align-items:center;padding:10px 14px;border-radius:16px;background:#f4f6fb}.py-sum span{font-size:13px;color:#4f4f4f}.py-sum b{font-size:16px;line-height:22px;font-weight:600;color:#253555}.py-sum em{grid-column:1/-1;font-style:normal;font-size:12px;color:#6d6d6d}
+.py-ls{display:flex;flex-direction:column}.py-ls>div{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 4px;border-bottom:1px solid #edf0f7}.py-ls>div:last-child{border-bottom:0}.py-ls.all{padding:0 10px;border-radius:16px;background:#f4f6fb}
+.py-ls>div>span:first-child{flex:1;min-width:0}.py-ls span b{display:block;font-size:13px;line-height:18px;font-weight:600;color:#3d3d3d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.py-ls small{display:block;font-size:11px;line-height:15px;color:#6d6d6d}
+.py-ls label{display:flex;align-items:center;gap:6px;width:128px;height:36px;padding:0 10px;border:1px solid #d9dfec;border-radius:12px;background:#fff}.py-ls label:focus-within{border-color:#253555}.py-ls label input{flex:1;min-width:0;width:100%;border:0;outline:0;background:none;font:600 13px/20px Montserrat,sans-serif;color:#3d3d3d;text-align:right;-moz-appearance:textfield}.py-ls label input::-webkit-inner-spin-button{appearance:none}.py-ls label i{font-style:normal;font-size:11px;color:#6d6d6d}
+.py-ls em{width:62px;font-style:normal;font-size:12px;font-weight:600;text-align:right;color:#6d6d6d}.py-ls em.up{color:#076f24}.py-ls em.dn{color:#b91c1c}.py-ls .bad label{border-color:#dc2626}.py-ls .bad small[data-w],.py-ls .bad em{color:#b91c1c}
+.py-stars{display:flex}.py-stars button{width:30px;height:36px;border:0;background:none;font-size:20px;line-height:1;color:#cbd5e1;cursor:pointer}.py-stars button.on{color:#e0a100}.py-stars button:focus-visible{outline:2px solid #253555;border-radius:8px}
+@media(max-width:1200px){.py-tb{flex-wrap:wrap}}
+.py-t .hx-dots{display:flex;align-items:center;justify-content:center;width:32px;height:32px}
+/* the Payroll item of the dock is on while its dashboard is open */
+[aria-label="Primary navigation"] button.py-on{background:#253555!important}[aria-label="Primary navigation"] button.py-on :is(svg,img){filter:brightness(0) invert(1)}
+@media(max-width:1360px){.py .rd-k>div{grid-template-columns:minmax(0,1fr)}.py .rd-k i{display:none}.py .rd-k small{white-space:normal}}
+[role=dialog] button.sl-add{width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;display:inline-flex;align-items:center;justify-content:center;color:#253555;cursor:pointer}[role=dialog] button.sl-add:hover{background:#e8ecf6}[role=dialog] button.sl-add:focus-visible{outline:2px solid #4672b1}
+/* the open module is always marked on its own button, also after a reload, when the dock got its extra items later */
+[aria-label="Primary navigation"] button[aria-current="page"]{background:#253555!important;color:#fff!important}[aria-label="Primary navigation"] button[aria-current="page"] svg{color:#fff!important}
+[aria-label="Primary navigation"] :is([data-hx-item] button,button[data-hx-item]):not(.hx-on){background:#f4f6fb!important;color:#253555!important}[aria-label="Primary navigation"] :is([data-hx-item] button,button[data-hx-item]):not(.hx-on) svg{color:#253555!important}
+[aria-label="Primary navigation"] :is([data-hx-item] button,button[data-hx-item]):not(.hx-on) :is(.hx-ico,.hx-ico *,span){color:#253555!important}
+[aria-label="Primary navigation"] span.pointer-events-none.absolute.z-0.rounded-full{display:none}
+[aria-label="Primary navigation"] [data-hx-item] span:has(>.hx-ico){opacity:1!important}
+/* payroll dashboard: one screen, no scrolling; the cards reach the end of the page and the dock waits below the edge (hx-pay.js) */
+.hx .hx-sec-b.rd.py{display:flex!important;flex-direction:column;gap:12px;min-height:0;overflow:hidden!important;padding-bottom:16px!important}
+.py .rd-k{flex-shrink:0}.py-row{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.1fr);gap:12px}.py-row .rd-c{height:auto;min-height:0}
+.py-hb{overflow:hidden;justify-content:space-between;gap:6px;margin-right:0;padding-right:0}.py-bars p{width:min(44px,60%)}
+.py-tabs{flex-shrink:0;white-space:nowrap}
+@media(max-height:760px){.py .rd-k>div{padding:8px 12px}.py .rd-k small{padding-top:4px!important;margin-top:4px!important}.py-sl li{min-height:32px}.py-row .rd-c{padding:12px 16px;gap:8px}}
+@media(max-width:1360px){.py-lg{display:none}}
+.py-bh{align-items:center!important}.py-bh .py-tabs{margin-left:-6px}.py-bh p{font-size:13px!important;font-weight:600!important;color:var(--sl-ink)!important;white-space:nowrap}
+.py-hb>div:has(>p:only-child) p{margin:0;color:var(--sl-mut)}
+@media(max-height:720px){.py .rd-k small{display:none}.py-sl span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.py-sl span b{display:inline;margin-right:6px}.py-sl li{min-height:22px}.py-row .rd-c header p{display:none}.py-row .rd-c .py-bh p{display:block}}
+@media(max-width:1500px){.py-tabs button{padding-left:10px!important;padding-right:10px!important}}
+/* long lists scroll; their rows keep their height */
+.apx-pop-l>*,.apx-hl>*,.apx-tl>*,.cx-pb>*,.cx-ml>*,.cx-fl>*,.cx-pkl>*,.cb-list>*,.cb-tp>*,.cb-ml>*,.em-rl>*,.sl-pk-l>*,.ux2-pk-l>*,.ux2-pl>*,.ux2-apl>*,.sl-pop-r>*,.rd-l>*,.rec-next>*{flex-shrink:0}
+/* approver cards: the decision is one dropdown in the heading row, coloured like the status chips */
+.hx .ux2-ap.apx-c .apx-st{position:relative;flex:0 0 156px;width:156px;margin:0}.apx-st>select{display:none!important}
+.hx-sl.hx-sl.hx-sl.hx-sl.hx-sl.hx-sl .hx-modal .apx-st>.hx-dd,.hx.hx.hx.hx.hx.hx .hx-modal .apx-st>.hx-dd{display:block;width:100%;height:36px;padding:0 34px 0 14px!important;border-radius:999px!important;border:1px solid transparent!important;font-size:13px;font-weight:600;line-height:34px;background-position:right 12px center!important;background-color:#fdf1c8!important;color:#b0520d}
+.apx-st>.hx-dd:empty::before{content:'Pending'}
+.hx.hx.hx.hx.hx.hx .hx-modal .apx-st.ok>.hx-dd{background-color:#d6ffe1!important;color:#07872b}.hx.hx.hx.hx.hx.hx .hx-modal .apx-st.no>.hx-dd{background-color:#fee2e2!important;color:#b91c1c}.hx.hx.hx.hx.hx.hx .hx-modal .apx-st.na>.hx-dd{background-color:#fff!important;border-color:#94a3b8!important;color:#475569}
+.apx-st>.hx-dd:disabled{cursor:not-allowed}.hx.hx.hx.hx.hx.hx .hx-modal .apx-st.open>.hx-dd{border-color:#253555!important}
+.hx .cpx-form [data-pane][hidden],.hx .cpx-form .cpx-steps[hidden]{display:none!important}.hx .cpx-form .cpx-steps{margin-bottom:0}
+.hx .ex-kind{align-self:flex-start;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:none;margin:0 0 12px}.hx .ex-kind button{white-space:nowrap;flex-shrink:0}
+@media(max-width:1400px){.py .py-row .rd-c .py-bh .py-tabs button{padding-left:7px!important;padding-right:7px!important;font-size:12px}}
+/* board columns: the search slides over the heading from the right */
+.hx .hx-kh{position:relative}
+.hx .hx-kh-o{position:absolute;inset:-1px;z-index:2;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid #253555;border-radius:999px;background:#fff;color:#6d6d6d}
+.hx .hx-kh-o>svg{flex-shrink:0}.hx .hx-kh-o .hx-kh-q{flex:1;width:auto;min-width:0;height:100%;padding:0;border:0!important;border-radius:0;background:none!important;box-shadow:none!important;font-size:13px;color:#3d3d3d}
+.hx .hx-kh-o.in{animation:khin .2s cubic-bezier(.22,.8,.3,1)}.hx .hx-kh-o.out{animation:khin .16s ease-in reverse forwards}
+@keyframes khin{from{clip-path:inset(0 0 0 100% round 999px);opacity:.4}to{clip-path:inset(0 0 0 0 round 999px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.hx .hx-kh-o.in,.hx .hx-kh-o.out{animation:none}}
+.hx .hx-kh-o .hx-kh-q:is(:focus,:focus-visible){outline:0!important;box-shadow:none!important}
+/* payroll dashboard: the dock slides away and comes back at the lower edge */
+html.py-dk [aria-label="Primary navigation"]{transition:translate .26s cubic-bezier(.22,.8,.3,1)}
+html.py-dk:not(.py-dk-up) [aria-label="Primary navigation"]{translate:0 150px}
+.py-dk-t{position:fixed;left:50%;bottom:0;z-index:48;width:160px;height:16px;margin-left:-80px;padding:0;border:0;background:none;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.py-dk-t i{width:96px;height:5px;border-radius:999px;background:#9aa7c2;transition:background .15s}.py-dk-t:is(:hover,:focus-visible) i{background:#253555}.py-dk-t:focus-visible{outline:2px solid #4672b1;outline-offset:-2px;border-radius:8px}
+html.py-dk-up .py-dk-t{visibility:hidden}
+@media(prefers-reduced-motion:reduce){html.py-dk [aria-label="Primary navigation"]{transition:none}}
+/* every month has an empty bar behind it; a month without a run shows only that */
+.hx .py-bars p{background:#eef2f9;border-radius:6px 6px 0 0}

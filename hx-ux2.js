@@ -53,7 +53,7 @@
       var cos = uniq(list.map(function (p) { return p.co; })); if (cos.indexOf(F.co) < 0) F.co = '';
       var l1 = list.filter(function (p) { return !F.co || p.co === F.co; }), des = uniq(l1.map(function (p) { return p.de; })); if (des.indexOf(F.de) < 0) F.de = '';
       var l2 = l1.filter(function (p) { return !F.de || p.de === F.de; }), pos = uniq(l2.map(function (p) { return p.po; })); if (pos.indexOf(F.po) < 0) F.po = '';
-      q(w, '.ux2-pk-f').innerHTML = '<select class="hx-select" data-f="co" aria-label="Company">' + opts(cos, F.co, 'All companies') + '</select><select class="hx-select" data-f="de" aria-label="Department"' + (des.length ? '' : ' disabled') + '>' + opts(des, F.de, 'All departments') + '</select><select class="hx-select" data-f="po" aria-label="Position"' + (pos.length ? '' : ' disabled') + '>' + opts(pos, F.po, 'All positions') + '</select>';
+      q(w, '.ux2-pk-f').innerHTML = '<select class="hx-select" data-f="co" aria-label="Company">' + opts(cos, F.co, 'All companies') + '</select><select class="hx-select" data-f="de" aria-label="Department"' + (des.length ? '' : ' disabled') + '>' + opts(des, F.de, 'All departments') + '</select><select class="hx-select" data-f="po" aria-label="Sub-Department"' + (pos.length ? '' : ' disabled') + '>' + opts(pos, F.po, 'All sub-departments') + '</select>';
       var qq = F.q.toLowerCase(), l = l2.filter(function (p) { return (!F.po || p.po === F.po) && (!qq || (p.name + ' ' + p.code).toLowerCase().indexOf(qq) >= 0); });
       q(w, '.ux2-pk-h').innerHTML = '<b>' + l.length + (l.length === 1 ? ' person' : ' people') + '</b>' + (F.co || F.de || F.po ? '<span>' + esc([F.co, F.de, F.po].filter(Boolean).join(' › ')) + '</span>' : '');
       q(w, '.ux2-pk-l').innerHTML = l.length ? l.map(function (p) { var on = p.id === F.on; return '<button type="button" role="radio" aria-checked="' + on + '" data-p="' + esc(p.id) + '" class="' + (on ? 'on' : '') + '"><i></i><em>' + ini(p.name) + '</em><span><strong>' + esc(p.name) + '</strong><small>' + esc([p.code, p.co, p.de].filter(Boolean).join(' · ') || 'No details') + '</small></span>' + (p.po ? '<u>' + esc(p.po) + '</u>' : '') + (p.cand ? '<u class="c">Candidate</u>' : '') + '</button>'; }).join('') : '<p class="cpx-none">Nobody matches these filters.</p>';
@@ -287,10 +287,10 @@
   A.ux2TrnOpen = function (b) { K.closeModal(); setTimeout(function () { if (A.trnView) A.trnView({ dataset: { id: b.dataset.id } }); }, 0); };
 
 
-  /* ---------- 9. Asset conditions: handover is New or Old; the asset's own condition is New, Good or Fair ---------- */
+  /* ---------- 9. Asset conditions: handover is New or Good; the asset's own condition is New, Good or Fair ---------- */
   function conds(ov) {
     qa(ov, 'select[name="condition"]').forEach(function (s) {
-      var lab = txt(q(s.closest('.hx-field') || s.parentNode, 'label')), ok = /handover/i.test(lab) ? ['New', 'Old'] : /^Condition\s*\*?$/.test(lab) ? ['New', 'Good', 'Fair'] : null; if (!ok) return;
+      var lab = txt(q(s.closest('.hx-field') || s.parentNode, 'label')), ok = /handover/i.test(lab) ? ['New', 'Good'] : /^Condition\s*\*?$/.test(lab) ? ['New', 'Good', 'Fair'] : null; if (!ok) return;
       var edit = /^Edit\b/.test(txt(q(ov, '.hx-dh h2,.hx-dh h3,.hx-drawer-h h2,.hx-drawer-h h3,h2,h3'))), cur = s.value, ch = false;
       [].slice.call(s.options).forEach(function (o) { if (!o.value || ok.indexOf(o.value) >= 0) return; if (edit && o.value === cur && s.dataset.uxKeep !== '0') { s.dataset.uxKeep = '1'; return; } o.remove(); ch = true; });
       if (ok.indexOf(s.value) < 0 && !s.dataset.uxKeep) { s.value = ok.indexOf('Good') >= 0 ? 'Good' : ok[0]; ch = true; }

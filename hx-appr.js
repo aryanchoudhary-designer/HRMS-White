@@ -15,12 +15,12 @@
   function txt(n) { return (n && n.textContent || '').replace(/\s+/g, ' ').trim(); }
   function ini(n) { return esc(String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').slice(0, 2).toUpperCase()); }
   function today() { return K.iso(K.today()); }
-  function chip(st) { return '<span class="hx-chip ' + (st === 'Approved' ? 'c-green' : st === 'Rejected' ? 'c-red' : 'c-amber') + '">' + esc(st) + '</span>'; }
+  function chip(st) { return '<span class="hx-chip ' + (st === 'Approved' ? 'c-green' : st === 'Rejected' ? 'c-red' : st === 'Non-Applicable' ? 'c-na' : 'c-amber') + '">' + esc(st) + '</span>'; }
   function first(n) { return String(n || '').split(' ')[0]; }
   function short(n) { return String(n || '').replace(/\s*\(.*$/, ''); }
   var ROLE = { HR: 'Human Resources', 'Tech panel': 'Technical panel', Mgmt: 'Management' };
   function role(y) { var m = /\(([^)]+)\)/.exec(y.by || ''); return m ? ROLE[m[1]] || m[1] : y.step || ''; }
-  function stOf(y) { return y.done ? 'Approved' : y.status === 'Rejected' ? 'Rejected' : 'Pending'; }
+  function stOf(y) { return y.status === 'Non-Applicable' ? y.status : y.done ? 'Approved' : y.status === 'Rejected' ? 'Rejected' : 'Pending'; }
   function me() { return (K.ME && K.ME.name) || 'HR'; }
   function offOf(id) { return (K.DB.offers || []).find(function (x) { return x.cand === id; }); }
   function mkOff(c) {
@@ -31,29 +31,30 @@
   function head(c, to) { var v = K.vac(c.vacancy) || {}; return '<div class="ap-who"><div><b>' + esc(K.cname(c)) + '</b><span>' + esc(c.id + ' · ' + (v.name || 'Unlinked')) + '</span></div><div class="ap-to"><span>Moving to</span><b>' + esc(to) + '</b></div></div>'; }
   function setBtn(md, ok, why) { var b = q(md, '.hx-mf [data-act="mok"]'); if (b) { b.textContent = 'Submit'; b.disabled = !ok; b.title = ok ? '' : why || ''; } }
 
+  /* a step that is approved, or that does not apply, lets the next one act */
+  function passed(st) { return st === 'Approved' || st === 'Non-Applicable'; }
   /* ---------- approver cards: Approve / Reject / Change, date and remarks ---------- */
   function Cards(box, R, opt) {
     var day = today();
-    function can(n) { return n === 0 || R[n - 1].st === 'Approved'; }
+    function can(n) { return n === 0 || passed(R[n - 1].st); }
     function card(r, n) {
       var done = r.st !== 'Pending', ok = can(n), wait = !done && !ok ? 'Waiting for ' + first(R[n - 1].who) : '';
-      var act = done ? (r.fixed ? '' : '<button type="button" class="hx-btn sm" data-apx="chg" data-n="' + n + '">Change</button>')
-        : '<button type="button" class="hx-btn sm pri" data-apx="ok" data-n="' + n + '"' + (ok ? '' : ' disabled title="' + esc(wait) + '"') + '>Approve</button>' + (opt.reject ? '<button type="button" class="hx-btn sm danger" data-apx="no" data-n="' + n + '"' + (ok ? '' : ' disabled') + '>Reject</button>' : '');
+      /* Pending shows until a choice is made; after that it is offered as the way back */
+      var ch = ['Approved', 'Non-Applicable'].concat(opt.reject ? ['Rejected'] : []), act = r.fixed ? chip(r.st) : '<div class="hx-sel apx-st ' + ({ Approved: 'ok', Rejected: 'no', 'Non-Applicable': 'na' }[r.st] || '') + '"><select class="hx-select" name="apxs_' + n + '" aria-label="Approval of ' + esc(r.who) + '"' + (done || ok ? '' : ' disabled') + '>' + K.opts(done ? ch.concat(['Pending']) : ch, done ? r.st : '', done ? null : 'Pending') + '</select></div>';
       return '<div class="ux2-ap apx-c' + (r.st === 'Approved' ? ' ok' : r.st === 'Rejected' ? ' no' : '') + (wait ? ' lock' : '') + '" data-n="' + n + '">' +
-        '<div class="ux2-ap-h"><span class="ux2-ap-k">' + (n + 1) + '</span><em>' + ini(r.who) + '</em><span><b>' + esc(r.who) + '</b><small>' + esc(wait || r.role) + '</small></span>' + chip(r.st) + (act ? '<div class="apx-act">' + act + '</div>' : '') + '</div>' +
-        (r.fixed ? '' : '<div class="ux2-ap-g">' + K.field(r.st === 'Rejected' ? 'Rejection date' : 'Approval date', K.inp('apxd_' + n, done ? r.d : '', 'date', 'max="' + day + '"' + (done ? '' : ' disabled')), done) +
+        '<div class="ux2-ap-h"><span class="ux2-ap-k">' + (n + 1) + '</span><em>' + ini(r.who) + '</em><span><b>' + esc(r.who) + '</b><small>' + esc(wait || r.role) + '</small></span>' + act + '</div>' +
+        (r.fixed ? '' : '<div class="ux2-ap-g">' + K.field(r.st === 'Rejected' ? 'Rejection date' : r.st === 'Non-Applicable' ? 'Marked on' : 'Approval date', K.inp('apxd_' + n, done ? r.d : '', 'date', 'max="' + day + '"' + (done ? '' : ' disabled')), done) +
         K.field(r.st === 'Rejected' ? 'Reason' : 'Remarks', K.inp('apxr_' + n, r.rm), r.st === 'Rejected') + '</div>') + '</div>';
     }
-    function draw() { var y = box.scrollTop; box.innerHTML = R.map(card).join(''); K.enhance(box.closest('.hx-modal') || box); box.scrollTop = y; opt.change(); }
-    box.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-apx]'); if (!b || b.disabled) return; e.stopPropagation();
-      var n = +b.dataset.n, r = R[n], k = b.dataset.apx;
-      if (k === 'ok' || k === 'no') { r.st = k === 'ok' ? 'Approved' : 'Rejected'; r.d = r.d || (r.o.st === r.st && r.o.d) || day; }
-      else { r.st = 'Pending'; r.d = ''; for (var i = n + 1; i < R.length; i++) { if (!R[i].fixed) { R[i].st = 'Pending'; R[i].d = ''; } } }
+    function draw() { var y = box.scrollTop; box.innerHTML = R.map(card).join(''); K.enhance(box.closest('.hx-modal') || box); qa(box, '.apx-st').forEach(function (w) { var s = q(w, 'select'), b = q(w, '.hx-dd'); if (b) { b.disabled = s.disabled; b.setAttribute('aria-label', s.getAttribute('aria-label')); } }); box.scrollTop = y; opt.change(); }
+    function pick(n, st) {
+      var r = R[n], k = { Approved: 'ok', 'Non-Applicable': 'na', Rejected: 'no' }[st] || 'chg'; if (st === r.st) return;
+      r.st = st; r.d = k === 'chg' ? '' : r.d || (r.o.st === r.st && r.o.d) || day;
+      if (!passed(st)) for (var i = n + 1; i < R.length; i++) { if (!R[i].fixed) { R[i].st = 'Pending'; R[i].d = ''; } }
       if (opt.save) opt.save(k, r);
       draw();
-    });
-    function typed(e) { var x = /^apx([dr])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][x[1] === 'd' ? 'd' : 'rm'] = e.target.value; if (e.type === 'change' && opt.save) opt.save('edit', R[+x[2]]); opt.change(); }
+    }
+    function typed(e) { var p = /^apxs_(\d+)$/.exec(e.target.name || ''); if (p) { if (e.type === 'change' && e.target.value) pick(+p[1], e.target.value); return; } var x = /^apx([dr])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][x[1] === 'd' ? 'd' : 'rm'] = e.target.value; if (e.type === 'change' && opt.save) opt.save('edit', R[+x[2]]); opt.change(); }
     box.addEventListener('input', typed); box.addEventListener('change', typed);
     return {
       draw: draw,
@@ -65,7 +66,7 @@
           if (r.st !== 'Pending' && !r.d) err = 'Enter the date for ' + r.who + '.';
           else if (r.d > day) err = 'A date cannot be in the future (' + r.who + ').';
           else if (r.st === 'Rejected' && !r.rm.trim()) err = 'Write the reason for the rejection by ' + r.who + '.';
-          else if (r.st !== 'Pending' && n && R[n - 1].st !== 'Approved') err = r.who + ' can act only after ' + R[n - 1].who + ' has approved.';
+          else if (r.st !== 'Pending' && n && !passed(R[n - 1].st)) err = r.who + ' can act only after ' + R[n - 1].who + ' has approved.';
         });
         return err;
       }
@@ -78,7 +79,7 @@
     R.forEach(function (r, n) {
       var y = o.chain[n]; if (!y || r.fixed || (skip && skip(r))) return;
       if (r.st === r.o.st && r.rm.trim() === r.o.rm.trim() && r.d === r.o.d) return;
-      y.done = r.st === 'Approved'; y.status = r.st; y.at = r.st === 'Pending' ? '' : r.d; y.comment = r.rm.trim(); y.setBy = me(); n0++;
+      y.done = passed(r.st); y.status = r.st; y.at = r.st === 'Pending' ? '' : r.d; y.comment = r.rm.trim(); y.setBy = me(); n0++;
       (o.apHist = o.apHist || []).push({ at: new Date().toISOString(), by: me(), text: (y.step || 'Approval') + ': ' + r.st + (y.comment ? ' (' + y.comment + ')' : '') });
       if (r.st !== r.o.st) (c.history = c.history || []).push({ date: r.d || day, text: (y.step || 'Approval') + (r.st === 'Pending' ? ' approval undone' : ' ' + r.st.toLowerCase()) + (r.st === 'Rejected' && y.comment ? ': ' + y.comment : '') });
       if (skip) r.o = { st: r.st, d: r.d, rm: r.rm };
@@ -95,7 +96,7 @@
     var cid = (/^(CAN-\d+)/.exec(txt(q(m, '.ap-who span'))) || [])[1], o0 = cid && offOf(cid), ch = o0 ? o0.chain : [];
     var R = qa(t, 'tbody tr').map(function (r, n) {
       var td = qa(r, 'td'), s = q(td[2], 'select'), st = s ? s.value : txt(td[2]), y = ch[n] || {}, rmIn = q(td[4], 'input');
-      st = st === 'Approved' || st === 'Rejected' ? st : 'Pending';
+      st = passed(st) || st === 'Rejected' ? st : 'Pending';
       var rm = rmIn ? rmIn.value : (txt(td[4]) === '-' ? '' : txt(td[4])), d = st !== 'Pending' ? String(y.at || '').slice(0, 10) : '';
       return { who: txt(td[0]), role: txt(td[1]), o: { st: st, d: d, rm: rm }, st: st, d: d, rm: rm };
     });
@@ -105,12 +106,12 @@
     if (help) help.textContent = send ? 'They approve one after another, and each approval is saved right away. When all of them have approved, Submit moves the candidate to Approval.' : 'They approve one after another, and each approval is saved right away. Press Submit to save a change or a rejection.';
     var box = document.createElement('div'); box.className = 'ux2-apl apx-l';
     var tw = q(m, '.ap-tw'); tw.after(box); tw.hidden = true;
-    var all = function () { return R.every(function (r) { return r.st === 'Approved'; }); };
+    var all = function () { return R.every(function (r) { return passed(r.st); }); };
     /* an approval is saved at once, so Cancel or closing the form does not lose it */
     var saved = false;
     function keep(k, r) {
-      var c = cid && K.cand(cid), day = today(); if (!c || k === 'no' || (k === 'chg' && !send) || (k === 'edit' && r.st !== 'Approved')) return;
-      var o = offOf(cid); if (!o) { if (k !== 'ok') return; o = mkOff(c); }
+      var c = cid && K.cand(cid), day = today(); if (!c || k === 'no' || (k === 'chg' && !send) || (k === 'edit' && !passed(r.st))) return;
+      var o = offOf(cid); if (!o) { if (k !== 'ok' && k !== 'na') return; o = mkOff(c); }
       if (!apply(o, c, R, function (x) { return x.st === 'Rejected' || (x.st === 'Approved' && (!x.d || x.d > day)) || (k === 'edit' && x !== r); })) return;
       if (send) o.apWait = true; /* saved, but not submitted yet: stays in Send for approval */
       K.audit && k !== 'edit' && K.audit('Approvals updated for ' + c.id); K.save(); K.clearErr(md);
@@ -155,9 +156,9 @@
     var o = mkOff(c), pend = o.chain.filter(function (y) { return !y.done; }).length;
     if (pend) return K.toast(pend + (pend === 1 ? ' approval is' : ' approvals are') + ' still pending. Finish them in the approval checklist first.', true);
     var sal = o.salary || c.offSal || c.expSal || '';
-    var body = '<div class="hx-grid2">' + K.field('Salary offered (USD)', K.inp('apxSal', sal, 'number', 'min="1"'), true) + K.field('Offer issued date', K.inp('apxIss', o.issued, 'date', 'max="' + today() + '"')) + '</div>' +
+    var body = '<div class="hx-grid2">' + K.payField('Salary offered', 'apxSal', sal, window.HXCUR.offer(c), true, 'min="1"') + K.curField('apxCur', window.HXCUR.offer(c)) + '</div>' + K.field('Offer issued date', K.inp('apxIss', o.issued, 'date', 'max="' + today() + '"')) +
       K.field('Signed approval', K.fileInp ? K.fileInp('apxFile', o.approvalFile) : K.inp('apxFile', o.approvalFile)) + K.field('Negotiation notes', K.ta('apxNotes', o.notes));
-    form('Move to Offer', c, 'Offer', 'All approvers have approved. Fill in the offer. The candidate\'s answer is recorded when you move them to Selected.', body,
+    form('Move to Offer', c, 'Offer', 'All approvers have approved. Fill in the offer. The candidate\'s answer is recorded when you move them to Offer Accepted.', body,
       function (md) {
         if (!(+val(md, 'apxSal') > 0)) return 'Enter the salary offered';
         if (val(md, 'apxIss') > today()) return 'The issued date cannot be in the future';
@@ -165,7 +166,7 @@
       },
       function (md) {
         var iss = val(md, 'apxIss');
-        Object.assign(o, { inOffer: true, salary: val(md, 'apxSal'), issued: iss, status: iss ? (o.status && o.status !== 'Accepted' ? o.status : 'Issued') : '', notes: val(md, 'apxNotes'), approvalFile: val(md, 'apxFile') || o.approvalFile });
+        Object.assign(o, { inOffer: true, salary: val(md, 'apxSal'), currency: val(md, 'apxCur'), issued: iss, status: iss ? (o.status && o.status !== 'Accepted' ? o.status : 'Issued') : '', notes: val(md, 'apxNotes'), approvalFile: val(md, 'apxFile') || o.approvalFile });
         c.offSal = o.salary; (c.history = c.history || []).push({ date: today(), text: 'Moved to Offer' + (iss ? ', offer issued' : '') });
         K.audit && K.audit('Moved to Offer: ' + c.id); K.save(); setTimeout(function () { K.render(); }, 0); K.toast(K.cname(c) + ' moved to Offer');
       });
@@ -174,9 +175,9 @@
   function toSelected(c) {
     var o = mkOff(c);
     if (o.chain.some(function (y) { return !y.done; })) return K.toast('Approvals are still pending', true);
-    var body = '<div class="hx-grid2">' + K.field('Offer status', K.sel('apxSt', ['Issued', 'Negotiating', 'Accepted', 'Declined'], o.status || '', 'Not issued'), true) + K.field('Salary offered (USD)', K.inp('apxSal', o.salary || c.offSal || '', 'number', 'min="1"'), true) + '</div>' +
+    var body = '<div class="hx-grid2">' + K.field('Offer status', K.sel('apxSt', ['Issued', 'Negotiating', 'Accepted', 'Declined'], o.status || '', 'Not issued'), true) + K.payField('Salary offered', 'apxSal', o.salary || c.offSal || '', window.HXCUR.offer(c), true, 'min="1"') + '</div>' + K.curField('apxCur', window.HXCUR.offer(c)) +
       '<div class="hx-grid2">' + K.field('Offer issued date', K.inp('apxIss', o.issued || '', 'date', 'max="' + today() + '"'), true) + K.field('Offer accepted date', K.inp('apxAcc', o.accepted || today(), 'date', 'max="' + today() + '"'), true) + '</div>' + K.field('Notes', K.ta('apxNotes', o.notes));
-    form('Move to Selected', c, 'Selected', 'Only an accepted offer can be selected. Onboarding starts after this.', body,
+    form('Move to Offer Accepted', c, 'Offer Accepted', 'Set the offer status to Accepted. Onboarding starts after this.', body,
       function (md) {
         if (val(md, 'apxSt') !== 'Accepted') return 'Set the offer status to Accepted';
         if (!(+val(md, 'apxSal') > 0)) return 'Enter the salary offered';
@@ -187,7 +188,7 @@
         return true;
       },
       function (md) {
-        Object.assign(o, { status: 'Accepted', salary: val(md, 'apxSal'), issued: val(md, 'apxIss'), accepted: val(md, 'apxAcc'), notes: val(md, 'apxNotes') });
+        Object.assign(o, { status: 'Accepted', salary: val(md, 'apxSal'), currency: val(md, 'apxCur'), issued: val(md, 'apxIss'), accepted: val(md, 'apxAcc'), notes: val(md, 'apxNotes') });
         c.offSal = o.salary; (c.history = c.history || []).push({ date: o.accepted, text: 'Offer accepted' });
         K.save(); setTimeout(function () { K.selectFlow(c); }, 0);
       });
@@ -195,7 +196,7 @@
 
   function toStop(c) {
     var body = '<div class="hx-grid2">' + K.field('Status', K.sel('apxSt', ['Rejected', 'Backed off'], '', 'Select'), true) + K.field('Date', K.inp('apxDt', today(), 'date', 'max="' + today() + '"'), true) + '</div>' + K.field('Reason', K.ta('apxRs', ''), true);
-    form('Stop this candidate', c, 'Stopped', 'The candidate leaves the board. You can reopen them later from the candidate page.', body,
+    form('Move to Not Hired', c, 'Not Hired', 'The candidate stays in the Not Hired column. You can reopen them later from the candidate page.', body,
       function (md) { if (!val(md, 'apxSt')) return 'Choose the status'; if (!val(md, 'apxDt')) return 'Enter the date'; if (val(md, 'apxDt') > today()) return 'The date cannot be in the future'; if (!val(md, 'apxRs')) return 'Write the reason'; return true; },
       function (md) {
         var st = val(md, 'apxSt'); c.status = st; c.reason = val(md, 'apxRs'); c.statusDate = val(md, 'apxDt');
@@ -211,7 +212,7 @@
   });
 
   /* a card dropped on Offer, Selected or Stop opens the form above; Send for approval stays with hx-rec.js */
-  var SK = { 'Send for approval': 'ready', 'Ready to send': 'ready', 'Approval': 'appr', 'Offer': 'offer', 'Selected': 'sel', 'Stopped': 'stop' };
+  var SK = { 'Send for approval': 'ready', 'Ready to send': 'ready', 'Approval': 'appr', 'Offer': 'offer', 'Selected': 'sel', 'Offer Accepted': 'sel', 'Not Hired': 'stop' };
   var MOVES = { ready: ['appr', 'stop'], appr: ['offer', 'stop'], offer: ['sel', 'stop'], sel: [], stop: [] };
   document.addEventListener('drop', function (e) {
     var kb = e.target.closest && e.target.closest('.ux-okb'); if (!kb) return;
@@ -248,8 +249,7 @@
     var open = function (tab) { return function () { if (tab && K.ACTIONS.cardTab) K.ACTIONS.cardTab({ dataset: { id: cs.id, v: tab } }, { stopPropagation: function () {} }); else K.ACTIONS.caseOpen({ dataset: { id: cs.id } }); }; };
     var l = [{ label: 'View case', fn: open() }];
     if (cs.exception) return l;
-    var S = K.STAGES || [], nx = S[S.indexOf(cs.stage) + 1];
-    if (nx) l.push({ label: nx === 'Joined' ? 'Confirm joined' : 'Move to ' + nx, fn: function () { K.moveCase(cs, nx); } });
+    if (cs.stage !== 'Joined') (K.STAGES || []).forEach(function (x) { if (x !== cs.stage) l.push({ label: 'Move to ' + x, fn: function () { K.moveCase(cs, x); } }); });
     if (cs.stage !== 'Joined' && K.caseCand && K.caseCand(cs)) l.push({ label: 'Remove candidate', danger: true, fn: function () { toRemove(cs); } });
     return l;
   }
@@ -307,7 +307,7 @@
   function fd(d) { return d ? K.fmt(d) : ''; }
   function offerInfo(c, final) {
     var o = offOf(c.id) || { chain: [] }, v = K.vac(c.vacancy) || {}, ap = o.chain.filter(function (y) { return y.done; }).length;
-    var rows = [['Vacancy', v.name || 'Unlinked'], ['Department', v.dept], ['Salary offered', o.salary ? K.money(o.salary) : ''], ['Offer issued date', fd(o.issued)]];
+    var rows = [['Vacancy', v.name || 'Unlinked'], ['Department', v.dept], ['Salary offered', o.salary ? K.money(o.salary, window.HXCUR.offer(c)) : ''], ['Offer issued date', fd(o.issued)]];
     rows = rows.concat(final ? [['Offer status', o.status || 'Accepted'], ['Offer accepted date', fd(o.accepted)], ['Signed approval', o.approvalFile], ['Notes', o.notes]] : [['Offer status', o.status || 'Not issued yet'], ['Approvals', ap + ' of ' + o.chain.length + ' approved'], ['Signed approval', o.approvalFile], ['Negotiation notes', o.notes]]);
     K.modal(final ? 'Final offer' : 'Offer', '<p class="cpx-sub">' + esc(K.cname(c) + ' · ' + c.id) + '</p>' + kv(rows), '<button class="hx-btn" data-act="mclose">Close</button><button class="hx-btn pri" data-act="mok">View candidate</button>');
     var m = q(K.MD, '.hx-modal'); if (m) m.classList.add('apx-m');
@@ -566,7 +566,7 @@
     /* Employees has its own company menu beside the sort button (hx-emp.js) */
     if (AE) { qa(document, '[data-apx-co]').forEach(function (x) { x.remove(); }); return; }
     /* 1. a list with department and position filters: next to All Department */
-    var pos = qa(document, 'button[aria-haspopup="menu"]').find(function (b) { return /^All Positions?$/.test(txt(b)) && !b.closest('.hx') && b.getBoundingClientRect().width; });
+    var pos = qa(document, 'button[aria-haspopup="menu"]').find(function (b) { return /^All Sub-Departments?$/.test(txt(b)) && !b.closest('.hx') && b.getBoundingClientRect().width; });
     var dep = pos && pos.parentElement && pos.parentElement.previousElementSibling && q(pos.parentElement.previousElementSibling, 'button[aria-haspopup="menu"]');
     if (dep && dep.closest('[data-apx-co]')) dep = null;
     if (!dep) dep = qa(document, 'button[aria-haspopup="menu"]').find(function (b) { return txt(b) === 'All Department' && !b.closest('[data-apx-co]') && !b.closest('.hx') && b.getBoundingClientRect().width; });

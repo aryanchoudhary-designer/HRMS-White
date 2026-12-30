@@ -52,8 +52,8 @@
     });
   }
   var ROWS = {};
-  window.HXALL = { reset: function () { COS = null; BRS = {}; }, branchName: function (t) { t = String(t || '').trim().toLowerCase(); return Object.keys(ENT).some(function (k) { return ENT[k].kind === 'branches' && ENT[k].name === t; }); }, force: '', dept: '', deptName: function (id) { return ENT[id] ? ENT[id].name : ''; }, emp: emp, empCo: empCo, setEmpCo: setEmpCo, rows: ROWS, load: function () { return COS ? Promise.resolve(COS) : window.HRMS_API ? Promise.resolve(window.HRMS_API.companies()).then(function (l) { if (!COS) COS = (l || []).filter(function (c) { return c && c.id && c.membershipStatus !== 'suspended'; }).map(function (c) { return { id: c.id, name: c.name }; }); var got = COS; if (!COS.length) COS = null; return got; }) : Promise.resolve([]); },
-    label: function () { if (!emp()) return flag() ? 'All companies' : ''; var c = empCo() && (COS || []).find(function (x) { return x.id === empCo(); }); return c ? c.name : 'All companies'; }, log: LOG, own: OWN, ent: function () { return ENT; }, on: on, flag: flag, set: setFlag, routes: ROUTES, companies: function () { return COS || []; } };
+  window.HXALL = { reset: function () { COS = null; BRS = {}; if (window.HXTREE) window.HXTREE.load().catch(function () {}); }, branchName: function (t) { t = String(t || '').trim().toLowerCase(); return Object.keys(ENT).some(function (k) { return ENT[k].kind === 'branches' && ENT[k].name === t; }); }, force: '', dept: '', sub: '', deptName: function (id) { return ENT[id] ? ENT[id].name : ''; }, emp: emp, empCo: empCo, setEmpCo: setEmpCo, rows: ROWS, load: function () { return COS ? Promise.resolve(COS) : window.HRMS_API ? Promise.resolve(window.HRMS_API.companies()).then(function (l) { if (!COS) COS = (l || []).filter(function (c) { return c && c.id && c.membershipStatus !== 'suspended'; }).map(function (c) { return { id: c.id, name: c.name }; }); var got = COS; if (!COS.length) COS = null; return got; }) : Promise.resolve([]); },
+    label: function () { if (!emp()) return flag() ? 'All companies' : ''; var c = empCo() && (COS || []).find(function (x) { return x.id === empCo(); }); return c ? c.name : (window.HXALL.autoCo && window.HXALL.autoCo()) || 'All companies'; }, log: LOG, own: OWN, ent: function () { return ENT; }, on: on, flag: flag, set: setFlag, routes: ROUTES, companies: function () { return COS || []; } };
 
   /* a record id in the path tells which company owns it; lookup lists (branches, departments...) are matched by name */
   var ENT = {}, BYN = {}, UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, LOOSE = /^(branchId|workerCategoryId|employeeCategoryId|categoryId)$/;
@@ -119,9 +119,9 @@
       var page = pk ? Math.max(1, +sp.get(pk) || 1) : 1, lim = lk ? Math.max(1, +sp.get(lk) || 20) : 0;
       if (pk && lim) { sp.set(pk, '1'); sp.set(lk, String(Math.min(1000, page * lim))); }
       var dn = list0 && !sp.has('departmentId') && !sp.has('positionId') ? window.HXALL.dept : '';
-      if (list0) sp.delete('branchId');
+      /* the category menu is not used on this page, so nobody is left out by it */ if (list0) { sp.delete('branchId'); sp.delete('workerCategoryId'); }
       var dep0 = emp() && /^\/api\/v1\/org\/departments\/?$/.test(u.pathname) && !sp.get('search') && !curs;
-      var jobs = cos.map(function (c) { if (dep0) return allDepts(req, u, c); var url = urlFor(u, c, curs); if (dn && url) { var di = BYN['departments|' + dn + '|' + c.id]; url = di ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'departmentId=' + di : null; } return url ? ask(withCo(req, c.id, url)).then(function (r) { return { c: c, r: r, j: json(r) }; }) : null; }).filter(Boolean);
+      var jobs = cos.map(function (c) { if (dep0) return allDepts(req, u, c); var url = urlFor(u, c, curs); /* by name, so a department kept at two sites, or in two companies, is one list */ if (dn && url) url += (url.indexOf('?') < 0 ? '?' : '&') + 'department=' + encodeURIComponent(dn) + (window.HXALL.sub ? '&subDepartment=' + encodeURIComponent(window.HXALL.sub) : ''); return url ? ask(withCo(req, c.id, url)).then(function (r) { return { c: c, r: r, j: json(r) }; }) : null; }).filter(Boolean);
       if (!jobs.length) { POST.call(WK, msg); return; }
       return Promise.all(jobs).then(function (rs) {
         rs = rs.filter(Boolean); if (!rs.length) { POST.call(WK, msg); return; }

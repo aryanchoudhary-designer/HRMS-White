@@ -6278,6 +6278,132 @@ async function fillExtra(pg, file) {
     await pg.exec("set session_replication_role = origin");
   }
 }
+/* newer parts of the database: sub-departments, a currency on every salary and payroll month. Safe to run on each start */
+var UPGRADE = [
+  `create table if not exists sub_departments (id uuid primary key default gen_random_uuid(), department_id uuid not null references departments(id) on delete cascade, name text not null, created_at timestamptz not null default now(), updated_at timestamptz not null default now())`,
+  `create unique index if not exists sub_departments_department_name_uidx on sub_departments (department_id, lower(name))`,
+  `alter table positions add column if not exists sub_department_id uuid references sub_departments(id) on delete set null`,
+  `create unique index if not exists positions_department_sub_name_uidx on positions (department_id, coalesce(sub_department_id, '00000000-0000-0000-0000-000000000000'::uuid), name)`,
+  `drop index if exists positions_department_name_uidx`,
+  `alter table employee_salaries drop constraint if exists employee_salaries_currency_check`,
+  `alter table employee_salaries add constraint employee_salaries_currency_check check (currency in ('USD', 'LRD'))`,
+  `alter table employee_payrolls add column if not exists currency text default 'USD'`,
+  `alter table employee_salaries add column if not exists allowances jsonb not null default '[]'::jsonb`,
+  `alter table employee_payrolls add column if not exists allowance numeric(14, 2) default 0`
+];
+/* the kind of work a position does; used once, to group the positions that came with the sample data */
+var WORK = [
+  ["Housekeeping", /janitor|sweeper|house ?keeper|office cleaner|plant cleaner|cook|kitchen assistant/i],
+  ["Transport", /driver|car ?boy|carboy|fork ?lift|loader|crane|crain|grabber|jcb|car washer/i],
+  ["Maintenance", /welder|fitter|elect|mechanic|machanic|maintenance|technician|plumb|turner|shaper|carpenter|mason|mesnor|paint|denter|tyre|fabricator|steel fixer/i],
+  ["Stores", /store|warehouse|yard/i],
+  ["Administration", /officer|manager|^hr |account|receptionist|office assistant|banking|sales agent|time keep|supervisor.*port/i]
+];
+async function upgrade(pg) {
+  for (const q of UPGRADE) await pg.exec(q);
+  const mark = "__hrms_subdepartments_v1";
+  if ((await pg.query("select 1 from information_schema.tables where table_name = $1", [mark])).rows.length) return;
+  const { rows } = await pg.query("select p.id, p.name, p.department_id as d from positions p join departments d on d.id = p.department_id where p.sub_department_id is null and d.workspace = 'company' and d.created_at < '2026-12-24T11:00:00Z'");
+  const by = new Map();
+  for (const p2 of rows) {
+    const g6 = (WORK.find((w4) => w4[1].test(p2.name)) || ["Operations"])[0];
+    if (!by.has(p2.d)) by.set(p2.d, new Map());
+    const m4 = by.get(p2.d);
+    m4.set(g6, [...m4.get(g6) || [], p2.id]);
+  }
+  await pg.exec("begin");
+  try {
+    for (const [d2, m4] of by) if (m4.size > 1) for (const [g6, ids] of m4) {
+      const r2 = await pg.query("insert into sub_departments (department_id, name) values ($1, $2) on conflict do nothing returning id", [d2, g6]);
+      if (r2.rows[0]) await pg.query("update positions set sub_department_id = $1 where id = any($2::uuid[])", [r2.rows[0].id, ids]);
+    }
+    await pg.exec(`create table if not exists "${mark}" (at timestamptz default now())`);
+    await pg.exec("commit");
+  } catch (err2) {
+    await pg.exec("rollback");
+    console.error("[sub-departments]", err2);
+  }
+}
+/* what a department is usually split into; used for the sample chart */
+var SPLIT = [
+  [/transport|forklift|fork|truck|garage|garge|tracking/i, ["Fleet Operations", "Dispatch", "Vehicle Maintenance", "Fuel Control"]],
+  [/warehouse|store|raw material|yard|jamaica|br\.$|logistic/i, ["Receiving", "Inventory Control", "Dispatch", "Loading"]],
+  [/human|hr |time keep|admin|corporate|office/i, ["Recruitment", "Employee Relations", "Training", "Records"]],
+  [/finance|account|customs|sales|call center/i, ["Accounts Payable", "Accounts Receivable", "Customer Service", "Documentation"]],
+  [/clinic/i, ["Nursing", "Pharmacy", "First Aid"]],
+  [/kitchen/i, ["Cooking", "Serving", "Supplies"]],
+  [/security|cctv/i, ["Gate Control", "Patrol", "Control Room"]],
+  [/clean|house|sanitation|pollution/i, ["Cleaning", "Waste Handling", "Supplies"]],
+  [/^it$|engineering|lab|quality/i, ["Planning", "Inspection", "Testing", "Reporting"]],
+  [/electric|maint|ment|mechanic|machine shop|fabric|plumb|carpentry|civil|power|ac /i, ["Preventive Maintenance", "Repairs", "Installation", "Spare Parts"]],
+  [/./, ["Machine Operation", "Quality Check", "Packing", "Material Handling"]]
+];
+/* sample companies of the organization chart */
+var CHART = [
+  ["India", "Himalaya Foods Pvt. Ltd.", "Chandigarh Plant"], ["India", "Punjab Steel Works", "Ludhiana Plant"],
+  ["Ghana", "Accra Logistics Ltd.", "Tema Port"], ["United Arab Emirates", "Gulf Building Materials", "Dubai Yard"]
+];
+var CHART_DE = [
+  ["Production", ["Machine Operation", "Quality Check", "Packing", "Material Handling"]], ["Maintenance", ["Electrical", "Mechanical", "Spare Parts"]],
+  ["Warehouse", ["Receiving", "Inventory Control", "Dispatch"]], ["Human Resources", ["Recruitment", "Training", "Employee Relations"]], ["Finance", ["Accounts Payable", "Accounts Receivable", "Payroll", "Audit"]]
+];
+/* the sites that came as Default get a name of their own, once */
+var SITES = { "Duraplast (Lib.) Inc.": "Somalia Drive Plant", "K-Plast": "Gardnersville Plant", "Sethi Brothers Inc.": "Bushrod Island Office", "Sethi Ferro Fabrik": "Jamaica Road Plant", "Star Cement Corp.": "Freeport Plant", "Star Ready Mix Concrete Corp.": "Paynesville Plant" };
+async function siteNames(pg) {
+  try {
+    if ((await pg.query("select 1 from information_schema.tables where table_name = '__hrms_site_names_v1'")).rows.length) return;
+    const l2 = (await pg.query("select b.id, c.name from branches b inner join companies c on c.id = b.company_id where b.workspace = 'company' and b.name = 'Default'")).rows;
+    for (const x2 of l2) await pg.query("update branches b set name = $1 where b.id = $2 and not exists (select 1 from branches o where o.company_id = b.company_id and o.name = $1)", [SITES[x2.name] || "Main Site", x2.id]);
+    await pg.exec("create table __hrms_site_names_v1 (at timestamptz default now())");
+  } catch (err2) { console.error("[site names]", err2); }
+}
+async function upgrade2(pg) {
+  const mark = "__hrms_subdepartments_v2";
+  if ((await pg.query("select 1 from information_schema.tables where table_name = $1", [mark])).rows.length) return;
+  const rows = async (q2, a2) => (await pg.query(q2, a2)).rows;
+  await pg.exec("begin");
+  try {
+    /* the old job titles stay in two tables of their own */
+    await pg.exec("create table if not exists __hrms_old_positions as select * from positions");
+    await pg.exec("create table if not exists __hrms_old_titles (tbl text, col text, row_id uuid, position_id uuid)");
+    const add = async (d2, n2) => (await rows("insert into sub_departments (department_id, name) values ($1, $2) on conflict (department_id, lower(name)) do update set updated_at = now() returning id", [d2, n2]))[0].id;
+    for (const p2 of await rows("select id, name, department_id as d from positions where workspace = 'company' and sub_department_id is null"))
+      await pg.query("update positions set sub_department_id = $1 where id = $2", [await add(p2.d, (WORK.find((w4) => w4[1].test(p2.name)) || ["Operations"])[0]), p2.id]);
+    for (const d2 of await rows("select d.id, d.name, count(s.id)::int as n from departments d left join sub_departments s on s.department_id = d.id where d.workspace = 'company' and d.created_at < '2026-12-24T11:00:00Z' group by d.id")) {
+      const pool = SPLIT.find((x2) => x2[0].test(d2.name))[1]; let n2 = d2.n;
+      for (const t2 of pool) { if (n2 >= 3) break; const had = await rows("select 1 from sub_departments where department_id = $1 and lower(name) = lower($2)", [d2.id, t2]); if (!had.length) { await add(d2.id, t2); n2++; } }
+    }
+    /* sample companies */
+    const [g2] = await rows("select c.group_id as g, c.id from companies c inner join worker_categories w on w.company_id = c.id group by c.id order by count(*) desc limit 1");
+    if (g2) for (const [cty, name, site] of CHART) {
+      if ((await rows("select 1 from companies where group_id = $1 and lower(name) = lower($2)", [g2.g, name])).length) continue;
+      const [c2] = await rows("insert into companies (group_id, name, country) values ($1, $2, $3) returning id", [g2.g, name, cty]);
+      await pg.query("insert into company_memberships (user_id, company_id) select user_id, $1 from company_memberships where company_id = $2 on conflict do nothing", [c2.id, g2.id]);
+      await pg.query("insert into user_company_roles (user_id, company_id, role_id) select u.user_id, $1, u.role_id from user_company_roles u inner join roles r on r.id = u.role_id where u.company_id = $2 and r.is_system on conflict do nothing", [c2.id, g2.id]);
+      await pg.query("insert into worker_categories (company_id, workspace, name, max_contract_days, is_system) select $1, 'company', name, max_contract_days, is_system from worker_categories where company_id = $2 on conflict do nothing", [c2.id, g2.id]);
+      const [b2] = await rows("insert into branches (company_id, workspace, name) values ($1, 'company', $2) returning id", [c2.id, site]);
+      for (const [de, su] of CHART_DE) {
+        const [d2] = await rows("insert into departments (company_id, workspace, branch_id, name) values ($1, 'company', $2, $3) returning id", [c2.id, b2.id, de]);
+        for (const n2 of su) await add(d2.id, n2);
+      }
+    }
+    /* one position row for each sub-department, with its name; every record moves to it */
+    await pg.exec(`insert into positions (company_id, workspace, department_id, sub_department_id, name) select d.company_id, 'company', d.id, s.id, s.name from sub_departments s inner join departments d on d.id = s.department_id where d.workspace = 'company' and not exists (select 1 from positions p where p.sub_department_id = s.id and p.name = s.name)`);
+    const refs = await rows(`select c.conrelid::regclass::text as t, a.attname as c from pg_constraint c inner join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1] where c.contype = 'f' and c.confrelid = 'positions'::regclass and array_length(c.conkey, 1) = 1`);
+    for (const f2 of refs) {
+      const from = `from positions p inner join sub_departments s on s.id = p.sub_department_id inner join positions n on n.sub_department_id = s.id and n.name = s.name where t."${f2.c}" = p.id and p.id <> n.id`;
+      const hasId = (await rows("select 1 from information_schema.columns where table_name = $1 and column_name = 'id'", [f2.t.replace(/"/g, "")])).length;
+      if (hasId) await pg.query(`insert into __hrms_old_titles select '${f2.t}', '${f2.c}', t.id, p.id from ${f2.t} t, positions p inner join sub_departments s on s.id = p.sub_department_id inner join positions n on n.sub_department_id = s.id and n.name = s.name where t."${f2.c}" = p.id and p.id <> n.id`);
+      await pg.exec(`update ${f2.t} t set "${f2.c}" = n.id ${from}`);
+    }
+    await pg.exec("delete from positions p using sub_departments s where s.id = p.sub_department_id and p.workspace = 'company' and p.name <> s.name");
+    await pg.exec(`create table "${mark}" (at timestamptz default now())`);
+    await pg.exec("commit");
+  } catch (err2) {
+    await pg.exec("rollback");
+    console.error("[sub-departments 2]", err2);
+  }
+}
 var ready = (async () => {
   const keep = await idbWorks();
   let file = null;
@@ -6296,6 +6422,13 @@ var ready = (async () => {
   if (!done.rows.length) await fill(pg, dataFile());
   await fillExtra(pg, "hrms-extra.json");
   await fillExtra(pg, "hrms-extra2.json");
+  await upgrade(pg);
+  await upgrade2(pg);
+  /* a company made in the chart before categories were copied gets the usual employee categories */
+  try {
+    await pg.exec("insert into worker_categories (company_id, workspace, name, max_contract_days, is_system) select c.id, 'company', w.name, w.max_contract_days, w.is_system from companies c inner join worker_categories w on w.company_id = (select w2.company_id from worker_categories w2 where w2.workspace = 'company' group by w2.company_id order by count(*) desc, w2.company_id limit 1) where not exists (select 1 from worker_categories x where x.company_id = c.id) on conflict do nothing");
+  } catch (err2) { console.error("[categories]", err2); }
+  await siteNames(pg);
   globalThis.__hrmsPg = singleConnectionTransactions(pg);
   say("Starting HRMS");
   const mod = await within(import(here("hrms-backend.js")), 18e4);

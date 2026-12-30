@@ -19,6 +19,7 @@
   function dashBtn(root) {
     if (!q(root, '.rd-k')) return; var h = q(root, '.hx-head'); if (!h || q(h, '[data-act="vacNew"]')) return;
     var a = q(h, '.hx-actions'); if (!a) { a = document.createElement('div'); a.className = 'hx-actions'; h.appendChild(a); }
+    if (K.ROUTE !== 'recruitment') return;
     a.insertAdjacentHTML('beforeend', '<button class="hx-btn pri" data-act="vacNew">+ New vacancy</button>');
   }
 
@@ -46,7 +47,7 @@
     if (c) c.textContent = n ? 'Back' : VF.back === 'vfBack' ? 'Back' : 'Cancel'; if (s) s.textContent = n ? VF.last : 'Next';
     q(o, '.hx-drawer-b').scrollTop = 0;
   }
-  var VREQ = [['name', 'Vacancy name'], ['company', 'Hiring company'], ['site', 'Site / Plant'], ['dept', 'Department'], ['position', 'Position / Designation'], ['desc', 'Description'], ['owner', 'Vacancy owner'], ['lastDate', 'Last date (closing date)']];
+  var VREQ = [['name', 'Vacancy name'], ['company', 'Hiring company'], ['site', 'Site / Plant'], ['dept', 'Department'], ['sub', 'Sub-Department'], ['desc', 'Description'], ['owner', 'Vacancy owner'], ['lastDate', 'Last date (closing date)']];
   A.uxVacBack = function (b) { if (VF && VF.n) return vacShow(0); b.dataset.act = VF ? VF.back : 'close'; b.click(); };
   A.uxVacNext = function (b) {
     var o = VF.ov;
@@ -102,7 +103,7 @@
   }
   function jobHtml(j) {
     j = j || {};
-    return '<p class="hx-sub ux-sub">Last company</p>' + G() + field('Company name', inp('j_company', j.company)) + field('Designation', inp('j_role', j.role)) + '</div>' + G() + field('From', inp('j_from', j.from, 'date')) + field('To', inp('j_to', j.to, 'date')) + '</div>' + G() + field('Last drawn salary (USD)', inp('j_salary', j.salary, 'number')) + field('Location', inp('j_loc', j.loc)) + '</div>' + field('Responsibilities', K.ta('j_duties', j.duties)) + field('Reason for leaving', inp('j_reason', j.reason));
+    return '<p class="hx-sub ux-sub">Last company</p>' + G() + field('Company name', inp('j_company', j.company)) + field('Designation', inp('j_role', j.role)) + '</div>' + G() + field('From', inp('j_from', j.from, 'date')) + field('To', inp('j_to', j.to, 'date')) + '</div>' + G() + K.payField('Last drawn salary', 'j_salary', j.salary, (K.UI.candEditing || {}).salCur) + field('Location', inp('j_loc', j.loc)) + '</div>' + field('Responsibilities', K.ta('j_duties', j.duties)) + field('Reason for leaving', inp('j_reason', j.reason));
   }
   function candSteps(ov) {
     var b = q(ov, '.hx-drawer-b'); if (!b || b.dataset.ux || !q(ov, '[data-act="csNext"]')) return; b.dataset.ux = '1';
@@ -162,7 +163,7 @@
     var kv = h.closest('.rec-th').nextElementSibling; if (!kv) return;
     var e = c.edu || {}, rows = LEVELS.filter(function (l) { return e[l[0]]; }).map(function (l) { var x = e[l[0]]; return '<div><span>' + l[1] + '</span><b>' + esc([x.inst, x.board, x.stream, x.year, x.score].filter(Boolean).join(' · ') || '-') + '</b></div>'; });
     if (e.cert) rows.push('<div><span>Certifications</span><b>' + esc(e.cert) + '</b></div>');
-    var j = c.lastJob, jr = j ? [['Last company', j.company], ['Designation', j.role], ['Period', [j.from && K.fmt(j.from), j.to && K.fmt(j.to)].filter(Boolean).join(' to ')], ['Last drawn salary', j.salary ? K.money(j.salary) : ''], ['Location', j.loc], ['Reason for leaving', j.reason]].filter(function (x) { return x[1]; }) : [];
+    var j = c.lastJob, jr = j ? [['Last company', j.company], ['Designation', j.role], ['Period', [j.from && K.fmt(j.from), j.to && K.fmt(j.to)].filter(Boolean).join(' to ')], ['Last drawn salary', j.salary ? K.money(j.salary, window.HXCUR.cand(c)) : ''], ['Location', j.loc], ['Reason for leaving', j.reason]].filter(function (x) { return x[1]; }) : [];
     if (!rows.length && !jr.length) return;
     kv.insertAdjacentHTML('afterend', '<div class="ux-cedu">' + (rows.length ? '<p class="hx-sub">Education</p><div class="hx-kv">' + rows.join('') + '</div>' : '') + (jr.length ? '<p class="hx-sub">Last company</p><div class="hx-kv">' + jr.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div>' : '') + '</div>');
   }
@@ -214,7 +215,7 @@
     var mine = K.DB.interviews.filter(function (x) { return x.cand === c.id; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
     var op = mine.find(function (x) { return /cheduled/.test(x.status); });
     /* the round to rate: the latest one that is not cancelled and has no feedback yet */
-    var due = mine.find(function (x) { return x.status !== 'Cancelled' && !(x.feedback || []).length; });
+    var due = mine.find(function (x) { return x.status !== 'Cancelled' && x.status !== 'Non-Applicable' && !(x.feedback || []).length; });
     var stop = ['Rejected', 'Backed off'].indexOf(c.status) >= 0;
     qa(ov, '.rec-lh h3').forEach(function (h) {
       var t = h.textContent.trim(), lh = h.parentNode, sec = lh.parentNode, none = q(sec, '.rec-none2');
@@ -222,10 +223,10 @@
         if (none) none.insertAdjacentHTML('beforeend', '<button type="button" class="hx-btn" data-ux-fb data-act="intFb" data-id="' + due.id + '">Give feedback</button>');
         else if (new Date(due.at) < new Date()) { var r = q(lh, '.ux-lh-r'); if (!r) { lh.insertAdjacentHTML('beforeend', '<span class="ux-lh-r"></span>'); r = q(lh, '.ux-lh-r'); } r.insertAdjacentHTML('afterbegin', '<button type="button" data-ux-fb data-act="intFb" data-id="' + due.id + '">Give feedback</button>'); }
       }
-      if (t === 'Interview rounds' && !stop && !op) {
+      if (t === 'Interview rounds' && !stop) {
         /* no round yet: the button sits under the text, like the vacancy page; with rounds: "+ Next round" in the heading */
         if (none && !q(none, '[data-act="intNewFor"]')) none.insertAdjacentHTML('beforeend', '<button type="button" class="hx-btn" data-act="intNewFor" data-id="' + c.id + '">Schedule interview</button>');
-        if (!none && !q(lh, '[data-act="intNewFor"]')) lh.insertAdjacentHTML('beforeend', '<button type="button" data-act="intNewFor" data-id="' + c.id + '">+ Next round</button>');
+        if (!none && !q(lh, '[data-act="intNewFor"]')) lh.insertAdjacentHTML('beforeend', '<button type="button" data-act="intNewFor" data-id="' + c.id + '">+ Add rounds</button>');
       }
     });
     /* a secondary Schedule interview button at the top of every candidate and interview page */
@@ -248,7 +249,7 @@
   new MutationObserver(function (l) { l.forEach(function (x) { [].forEach.call(x.addedNodes, function (n) { if (n.classList && n.classList.contains('hx-menu') && LASTA != null) n.dataset.uxA = LASTA; }); }); fitMenus(); }).observe(document.body, { childList: true });
 
   /* ---------- 6d. Decision and offer as a kanban, in the same style as Onboarding; the left menu stays as it is ---------- */
-  var OSTG = [['ready', 'Ready to send'], ['appr', 'Approval'], ['offer', 'Offer'], ['sel', 'Selected'], ['stop', 'Stopped']], OFC = {};
+  var OSTG = [['ready', 'Ready to send'], ['appr', 'Approval'], ['offer', 'Offer'], ['sel', 'Offer Accepted'], ['stop', 'Not Hired']], OFC = {};
   var APN = { 'HR review': 'HR approval', 'Technical panel': 'Technical approval', 'Final management': 'Management approval' };
   function shortN(n) { return String(n || '').replace(/\s*\(.*$/, ''); }
   function ini(n) { return esc(String(n || '').split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()); }
@@ -256,14 +257,14 @@
   function stageOf(c) {
     var D = K.DB, o = (D.offers || []).find(function (x) { return x.cand === c.id; }), mine = D.interviews.filter(function (i) { return i.cand === c.id && i.status !== 'Cancelled'; });
     var done = mine.filter(function (i) { return i.status === 'Completed'; }), fb = done.some(function (i) { return (i.feedback || []).length; }), op = mine.some(function (i) { return /cheduled/.test(i.status); });
-    if (!fb) return null;
+    if (!fb && c.status !== 'Selected') return null;
     var cs = (D.cases || []).find(function (x) { return x.cand === c.id; }), ch = o ? o.chain || [] : [], anyA = ch.some(function (x) { return x.done; }), allA = !!ch.length && ch.every(function (x) { return x.done; }), acc = !!(o && o.status === 'Accepted');
     var join = !!(cs && cs.stage === 'Joined' && !cs.exception), seld = c.status === 'Selected', stop = ['Rejected', 'Backed off'].indexOf(c.status) >= 0;
     var p = join ? 6 : seld ? 5 : allA && acc ? 4 : allA ? 3 : anyA || c.intDone ? 2 : mine.length || c.status !== 'New' ? 1 : 0;
-    if (stop) { p = allA ? 3 : anyA || c.intDone ? 2 : mine.length ? 1 : 0; return p >= 2 ? { k: 'stop', o: o, cs: cs, now: c.status + (c.reason ? ': ' + c.reason : '') } : null; }
-    if (p >= 5) return { k: 'sel', o: o, cs: cs, now: cs ? (cs.exception ? 'Onboarding stopped: ' + cs.exception : 'Onboarding: ' + cs.stage) : 'Selected' };
+    if (stop) { p = allA ? 3 : anyA || c.intDone ? 2 : mine.length ? 1 : 0; return { k: 'stop', o: o, cs: cs, now: c.status + (c.reason ? ': ' + c.reason : '') }; }
+    if (p >= 5) return { k: 'sel', o: o, cs: cs, now: cs ? (cs.exception ? 'Onboarding stopped: ' + cs.exception : 'Onboarding: ' + cs.stage) : 'Offer Accepted' };
     if (o && o.apWait) { var ad = ch.filter(function (x) { return x.done; }).length; return { k: 'ready', o: o, cs: cs, now: allA ? 'All approved, submit to move on' : ad ? ad + ' of ' + ch.length + ' approved' : 'Interviews done, send for approval' }; }
-    if (p >= 3) return { k: 'offer', o: o, cs: cs, now: p === 4 ? 'Offer accepted, mark as selected' : !o.status ? 'Approved, offer not issued yet' : o.status === 'Declined' ? 'The candidate declined the offer' : 'Offer ' + o.status.toLowerCase() };
+    if (p >= 3) return { k: 'offer', o: o, cs: cs, now: p === 4 ? 'Candidate accepted, move to Offer Accepted' : !o.status ? 'Approved, offer not issued yet' : o.status === 'Declined' ? 'The candidate declined the offer' : 'Offer ' + o.status.toLowerCase() };
     if (p === 2) { var n = ch.find(function (x) { return !x.done; }) || { step: 'HR review', by: 'Sanya Patel (HR)' }; return { k: 'appr', o: o, cs: cs, now: (APN[n.step] || n.step) + ' · ' + shortN(n.by) }; }
     if (p === 1 && !op && done.length) return { k: 'ready', o: o, cs: cs, now: 'Interviews done, send for approval' };
     return null;
@@ -278,12 +279,14 @@
     var prog = x.k === 'appr' ? [dn / 3, dn + '/3 approved'] : x.k === 'offer' ? [o && o.status === 'Accepted' ? 1 : o && o.status ? .66 : .33, o && o.status ? o.status : 'To issue'] : x.k === 'sel' ? [1, 'Done'] : x.k === 'stop' ? [0, c.status] : dn ? [dn / 3, dn + '/3 approved'] : [0, 'To send'];
     return '<div class="hx-kcard ux-ocard" data-act="offerOpen" data-id="' + c.id + '"><div class="hx-kcard-top"><span class="hx-kdate">' + esc(when ? K.fmt(when) : '') + '</span>' + (n ? '<span class="hx-kt gray">★ ' + (r / n).toFixed(1) + '</span>' : '') + '</div>' +
       '<div class="hx-kwho"><span class="hx-kav">' + ini(K.cname(c)) + '</span><span><span class="hx-kname">' + esc(K.cname(c)) + '</span><span class="hx-krole">' + esc(v.position || v.name || 'Unlinked') + '</span></span></div>' +
-      '<div class="hx-ktags"><span class="hx-kt gray">' + esc(v.dept || c.id) + '</span>' + (o && o.salary ? '<span class="hx-kt blue">' + esc(K.money(o.salary)) + '</span>' : (v.site ? '<span class="hx-kt blue">' + esc(String(v.site).split(' ')[0]) + '</span>' : '')) + '<span class="hx-kt ' + tone + '" title="' + esc(x.now) + '">' + esc(x.now) + '</span></div>' +
+      '<div class="hx-ktags"><span class="hx-kt gray">' + esc(v.dept || c.id) + '</span>' + (o && o.salary ? '<span class="hx-kt blue">' + esc(K.money(o.salary, window.HXCUR.offer(c))) + '</span>' : (v.site ? '<span class="hx-kt blue">' + esc(String(v.site).split(' ')[0]) + '</span>' : '')) + '<span class="hx-kt ' + tone + '" title="' + esc(x.now) + '">' + esc(x.now) + '</span></div>' +
       '<div class="ux-kf"><span class="ux-kf-o"><span class="hx-kav sm">' + ini(ownS) + '</span><span><small>Owner</small><b>' + esc(ownS) + '</b></span></span><span class="ux-kf-p">' + ring(prog[0]) + '<span>' + esc(prog[1]) + '</span></span><button type="button" class="ux-kf-m" data-act="offerMenu" data-id="' + c.id + '" aria-label="Actions"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div></div>';
   }
   var OFQ = {}, OFO = {};
   A.uxOfCol = function (b) { var k = b.dataset.col; OFC[k] = !OFC[k]; K.render(); };
-  A.uxOfQ = function (b) { var k = b.dataset.col; OFO[k] = !OFO[k]; if (!OFO[k]) OFQ[k] = ''; K.render(); var n = K.ROOT && q(K.ROOT, '[data-inp="uxofq"][data-col="' + k + '"]'); if (n) n.focus(); };
+  A.uxOfQ = function (b) {
+    var k = b.dataset.col; K.khOut(b, function () { OFO[k] = !b.closest('.hx-kh-o'); if (!OFO[k]) OFQ[k] = ''; OFO.just = OFO[k] ? k : ''; K.render(); OFO.just = ''; var n = K.ROOT && q(K.ROOT, (OFO[k] ? '[data-inp="uxofq"]' : '[data-act="uxOfQ"]') + '[data-col="' + k + '"]'); if (n) n.focus({ preventScroll: true }); });
+  };
   K.INPUTS.uxofq = function (t) { var k = t.dataset.col, p = t.selectionStart; OFQ[k] = t.value; K.render(); var n = K.ROOT && q(K.ROOT, '[data-inp="uxofq"][data-col="' + k + '"]'); if (n) { n.focus(); n.setSelectionRange(p, p); } };
   function offerKanban(first) {
     var box = document.createElement('div'); box.innerHTML = first; var sec = q(box, '.hx-sec-b'); if (!sec) return first;
@@ -292,15 +295,19 @@
     var CO = window.HXCO, cols = {}; OSTG.forEach(function (s) { cols[s[0]] = []; });
     K.DB.candidates.forEach(function (c) {
       if (CO && CO.cand && !CO.cand(c)) return; if (qq && K.norm([c.id, c.first, c.last, (K.vac(c.vacancy) || {}).name].join(' ')).indexOf(qq) < 0) return;
-      var x = stageOf(c); if (x) cols[x.k].push([c, x]);
+      var x = stageOf(c); if (!x) return;
+      /* the same rule as fixBoard in hx-appr.js, already here, so that the search of a column looks at the cards it shows */
+      var o = x.o, all = !!(o && (o.chain || []).length && o.chain.every(function (y) { return y.done; }));
+      if (x.k === 'appr' && !all) x.k = 'ready'; else if (x.k === 'offer' && all && !(o.inOffer || o.status || o.issued)) { x.k = 'appr'; x.now = 'All approved, move to Offer'; }
+      cols[x.k].push([c, x]);
     });
     var IS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
     var CH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
-    var kb = '<div class="hx-kb ux-okb" id="ux-okb">' + OSTG.filter(function (s) { return s[0] !== 'stop' || cols.stop.length; }).map(function (s) {
-      var k = s[0], cq = K.norm(OFQ[k] || ''), all = cols[k], l = all.filter(function (y) { return !cq || K.norm(K.cname(y[0]) + ' ' + ((K.vac(y[0].vacancy) || {}).name || '')).indexOf(cq) >= 0; }), shut = !!OFC[k];
+    var kb = '<div class="hx-kb ux-okb" id="ux-okb">' + OSTG.map(function (s) {
+      var k = s[0], cq = K.norm(OFQ[k] || ''), all = cols[k], l = all.filter(function (y) { return !cq || K.norm(K.cname(y[0]) + ' ' + ((K.vac(y[0].vacancy) || {}).name || '')).indexOf(cq) >= 0; }), shut = false;
       return '<div class="hx-kc' + (shut ? ' collapsed' : '') + '" data-stage="' + esc(s[1]) + '"><div class="hx-kh"><span class="hx-kh-t">' + esc(s[1]) + '</span><span class="hx-kh-n">' + all.length + '</span><span class="hx-kh-s"></span>' +
-        (OFO[k] ? '<input class="hx-kh-q" data-inp="uxofq" data-col="' + k + '" value="' + esc(OFQ[k] || '') + '" placeholder="Search">' : '') +
-        '<button class="hx-kh-b" data-act="uxOfQ" data-col="' + k + '" aria-label="Search ' + esc(s[1]) + '">' + IS + '</button><button class="hx-kh-b' + (shut ? ' up' : '') + '" data-act="uxOfCol" data-col="' + k + '" aria-label="Collapse ' + esc(s[1]) + '">' + CH + '</button></div>' +
+        (OFO[k] ? '<div class="hx-kh-o' + (OFO.just === k ? ' in' : '') + '">' + IS + '<input class="hx-kh-q" data-inp="uxofq" data-col="' + k + '" value="' + esc(OFQ[k] || '') + '" placeholder="Search ' + esc(s[1]) + '" aria-label="Search ' + esc(s[1]) + '"><button type="button" class="hx-kh-b" data-act="uxOfQ" data-col="' + k + '" aria-label="Close search" title="Close search">' + K.IC.x + '</button></div>' : '') +
+        '<button class="hx-kh-b" data-act="uxOfQ" data-col="' + k + '" aria-label="Search ' + esc(s[1]) + '">' + IS + '</button></div>' +
         (shut ? '' : '<div class="hx-kc-b">' + (l.length ? l.map(function (y) { return offCard(y[0], y[1]); }).join('') : '<p class="hx-kc-empty">No candidates</p>') + '</div>') + '</div>';
     }).join('') + '</div>';
     /* no heading: the board starts right away, like Onboarding; search and company stay on one line above it */

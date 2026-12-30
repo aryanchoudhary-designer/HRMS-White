@@ -18,11 +18,15 @@
   function initials(n) { return String(n || '?').split(' ').map(function (p) { return p[0]; }).join('').slice(0, 2).toUpperCase(); }
   function uid(p) { return p + Math.random().toString(36).slice(2, 8); }
 
+  /* the currencies offered in salary and allowance fields; add a code here and in PAYROLL_CURRENCIES (hrms-backend.js) */
+  window.HX_CURRENCIES = ['USD', 'LRD'];
+
   // ---------- masters ----------
   var M = {
-    companies: ['Liberia Steel Works', 'Buchanan Logistics', 'Gbarnga Agro'],
-    sites: { 'Liberia Steel Works': ['Monrovia Plant', 'Bushrod Island Yard'], 'Buchanan Logistics': ['Buchanan Port', 'Buchanan Warehouse'], 'Gbarnga Agro': ['Gbarnga Site', 'Totota Farm'] },
-    departments: ['Engineering', 'Operations', 'Maintenance', 'Finance', 'Human Resources', 'Logistics', 'Quality', 'Administration'],
+    /* the organization chart (Settings > HRMS Masters) is the only place these are kept */
+    get companies() { return window.HXTREE.cos(); },
+    get sites() { var o = {}; window.HXTREE.cos().forEach(function (c) { o[c] = window.HXTREE.sites(c); }); return o; },
+    get departments() { return window.HXTREE.depts(); },
     grades: ['G1', 'G2', 'G3', 'G4', 'G5'],
     users: ['Sanya Patel (HR)', 'Amit Kumar (HR)', 'Tom Paye (Travel)', 'Ruth Doe (Permits)', 'Abhinav Sir (Mgmt)', 'Neha Gupta (Tech panel)'],
     sources: ['Referral', 'Agency', 'Job portal', 'Direct', 'Walk-in'],
@@ -89,7 +93,7 @@
         visa: { invite: '', inviteFile: '', ref: '', status: 'Not started', itinerary: '', invoice: '', legs: [], agent: '', family: [], pickup: '', drop: '', room: '' },
         expenses: [],
         arrival: { at: '', pickup: false, manager: '', site: '', room: '', joinDate: '', joinForm: '', bank: { name: '', acc: '', branch: '' }, emergency: { name: '', rel: '', phone: '' }, signoffs: [] },
-        excLog: [], history: [{ date: addDays(-15), text: 'Case opened from Recruitment (Selected)' }] };
+        excLog: [], history: [{ date: addDays(-15), text: 'Case opened from Recruitment (Offer Accepted)' }] };
       return deepMerge(o, extra || {});
     }
     function verifiedDocs() { return DOC_TYPES.map(function (t) { return { type: t, file: t.replace(/ /g, '_') + '.pdf', no: t === 'Passport' ? 'P' + Math.floor(1e6 + Math.random() * 8e6) : '', issue: addDays(-400), expiry: t === 'Passport' ? addDays(1500) : '', status: 'Verified', later: false }; }); }
@@ -134,8 +138,8 @@
   // ---------- rendering infra ----------
   var ROOT = null, ROUTE = '', CTX = {}, UI = {};
   function chip(text, color) { return '<span class="hx-chip ' + color + '">' + esc(text) + '</span>'; }
-  var STATUS_COLOR = { 'Open': 'c-green', 'Draft': 'c-gray', 'On hold': 'c-amber', 'Filled': 'c-blue', 'Expired': 'c-red', 'Closed': 'c-gray', 'New': 'c-navy', 'Shortlisted': 'c-blue', 'Selected': 'c-green', 'Rejected': 'c-red', 'Backed off': 'c-gray', 'Scheduled': 'c-blue', 'Completed': 'c-green', 'Cancelled': 'c-gray', 'Rescheduled': 'c-amber', 'Pending': 'c-amber', 'Received': 'c-blue', 'Verified': 'c-green', 'Returned': 'c-red', 'Approved': 'c-green', 'Issued': 'c-blue', 'Negotiating': 'c-amber', 'Accepted': 'c-green', 'Declined': 'c-red', 'No-show': 'c-red' };
-  function st(s) { return chip(s, STATUS_COLOR[s] || 'c-gray'); }
+  var STATUS_COLOR = { 'Open': 'c-green', 'Draft': 'c-gray', 'On hold': 'c-amber', 'Filled': 'c-blue', 'Expired': 'c-red', 'Closed': 'c-gray', 'New': 'c-navy', 'Shortlisted': 'c-blue', 'Selected': 'c-green', 'Rejected': 'c-red', 'Backed off': 'c-gray', 'Scheduled': 'c-blue', 'Completed': 'c-green', 'Cancelled': 'c-gray', 'Rescheduled': 'c-amber', 'Pending': 'c-amber', 'In Progress': 'c-blue', 'Non-Applicable': 'c-na', 'Received': 'c-blue', 'Verified': 'c-green', 'Returned': 'c-red', 'Approved': 'c-green', 'Issued': 'c-blue', 'Negotiating': 'c-amber', 'Accepted': 'c-green', 'Declined': 'c-red', 'No-show': 'c-red' };
+  function st(s) { return chip(lbl(s), STATUS_COLOR[s] || 'c-gray'); }
   function countdown(v) {
     if (v.status === 'Closed') return chip('Closed', 'c-gray');
     var d = daysUntil(v.lastDate);
@@ -167,6 +171,15 @@
     }
     return '<div class="hx-field"><label>' + esc(label) + (req ? ' <span class="req">*</span>' : '') + '</label>' + html + (help ? '<span class="hx-help">' + esc(help) + '</span>' : '') + tail + '</div>';
   }
+  /* an amount with its currency at the end of the field, and the currency select that changes it. Amounts are never converted */
+  function payField(label, name, val, cur, req, extra) { return field(label + ' (USD)', inp(name, val, 'number', extra || 'min="0" step="0.01"'), req).replace('data-err="' + esc(label + ' (USD)') + '"', 'data-err="' + esc(label) + '"').replace('<span class="hx-suffix">USD</span>', '<span class="hx-suffix" data-cur>' + esc(cur || 'USD') + '</span>'); }
+  function curField(name, cur, label) { return field(label || 'Salary currency', sel(name, window.HX_CURRENCIES, cur || 'USD', null, 'data-curs'), true); }
+  document.addEventListener('change', function (e) { var t = e.target; if (t && t.matches && t.matches('select[data-curs]')) (t.closest('.hx-modal,.hx-drawer') || document).querySelectorAll('.hx-suffix[data-cur]').forEach(function (n) { n.textContent = t.value; }); }, true);
+  /* salary currency of a candidate (current, expected) and of the offer */
+  window.HXCUR = { cand: function (c) { return (c && c.salCur) || 'USD'; }, offer: function (c) { var o = c && (DB.offers || []).find(function (x) { return x.cand === c.id; }); return (o && o.currency) || (c && c.offCur) || window.HXCUR.cand(c); } };
+  /* the stage kept in the records as Selected is called Offer Accepted on every page */
+  function lbl(t) { return t === 'Selected' ? 'Offer Accepted' : t; }
+  function relabel(h) { return String(h).replace(/(>|· )(\s*)Selected(?=\s*[<(])/g, '$1$2Offer Accepted').replace(/(data-tp=")Selected"/g, '$1Offer Accepted"'); }
   function inp(name, val, type, extra) { return '<input class="hx-input" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" ' + (extra || '') + '>'; }
   function sel(name, list, val, ph, extra) { return '<select class="hx-select" name="' + name + '" ' + (extra || '') + '>' + opts(list, val, ph) + '</select>'; }
   function ta(name, val) { return '<textarea class="hx-ta" name="' + name + '">' + esc(val || '') + '</textarea>'; }
@@ -212,7 +225,7 @@
   function drawer(title, sub, body, foot, tabsHtml) {
     var prev = OV; OV = document.createElement('div'); OV.className = 'hx-overlay hx' + slc();
     OV.style.cssText = 'gap:0;font-size:14px';
-    OV.innerHTML = '<div class="hx-drawer' + (tabsHtml ? ' wide' : '') + '"><div class="hx-drawer-h"><div class="hx-dh-t"><p class="hx-dtitle">' + title + '</p>' + (tabsHtml && sub ? '<p class="hx-dsub">' + esc(sub) + '</p>' : '') + '</div>' + '<button class="hx-x" data-act="close" aria-label="Close">&times;</button>' + '</div>' + (tabsHtml || '') + '<div class="hx-drawer-b">' + body + '</div>' + (foot ? '<div class="hx-drawer-f">' + foot + '</div>' : '') + '</div>';
+    OV.innerHTML = '<div class="hx-drawer' + (tabsHtml ? ' wide' : '') + '"><div class="hx-drawer-h"><div class="hx-dh-t"><p class="hx-dtitle">' + title + '</p>' + (tabsHtml && sub ? '<p class="hx-dsub">' + esc(sub) + '</p>' : '') + '</div>' + '<button class="hx-x" data-act="close" aria-label="Close">&times;</button>' + '</div>' + (tabsHtml || '') + '<div class="hx-drawer-b">' + relabel(body) + '</div>' + (foot ? '<div class="hx-drawer-f">' + foot + '</div>' : '') + '</div>';
     OV.addEventListener('click', onClick); OV.addEventListener('change', onChange); OV.addEventListener('input', onInput);
     OV.addEventListener('mousedown', function (e) { if (e.target === OV) closeOverlay(); });
     var det = !!(window.SLIsDetail && window.SLIsDetail(OV.querySelector('.hx-drawer')));
@@ -225,8 +238,10 @@
   var MD = null;
   function modal(title, body, foot) {
     closeModal();
+    /* a popup that is only read closes with the cross on top; the buttons at the bottom are for actions */
+    var x = '', f = String(foot || '').replace(/<button[^>]*data-act="mclose"[^>]*>\s*Close\s*<\/button>/, function () { x = '<button type="button" class="hx-x" data-act="mclose" aria-label="Close">&times;</button>'; return ''; }); foot = f;
     MD = document.createElement('div'); MD.className = 'hx-modal-wrap hx' + slc(); MD.style.cssText = 'gap:0';
-    MD.innerHTML = '<div class="hx-modal"><div class="hx-mh"><h3>' + esc(title) + '</h3></div>' + body + '<div class="hx-mf">' + foot + '</div></div>';
+    MD.innerHTML = '<div class="hx-modal"><div class="hx-mh"><h3>' + esc(title) + '</h3>' + x + '</div>' + relabel(body) + '<div class="hx-mf">' + foot + '</div></div>';
     MD.addEventListener('click', onClick); MD.addEventListener('change', onChange); MD.addEventListener('input', onInput);
     document.body.appendChild(MD);
     enhance(MD);
@@ -294,7 +309,7 @@
     if (a === 'close') return closeOverlay();
     if (a === 'mclose') return closeModal();
     if (a === 'mok') { var f = UI.mok, r; INMOK = true; try { r = f ? f() : false; } finally { INMOK = false; } if (r !== false) closeModal(); return; }
-    if (a === 'pickfile') { var inpEl = b.tagName === 'INPUT' ? b : b.parentNode.querySelector('input'); var picker = document.createElement('input'); picker.type = 'file'; picker.onchange = function () { if (picker.files[0]) { inpEl.value = picker.files[0].name; inpEl.dispatchEvent(new Event('input', { bubbles: true })); } }; picker.click(); return; }
+    if (a === 'pickfile') { var inpEl = b.tagName === 'INPUT' ? b : b.parentNode.querySelector('input'); window.HXFILES.pick(inpEl); return; }
     if (ACTIONS[a]) { e.preventDefault(); ACTIONS[a](b, e); }
     if (OV) enhance(OV); if (MD) enhance(MD);
   }
@@ -322,7 +337,7 @@
     else if (ROUTE === 'settings') html = renderSettings();
     else if (window.HXPAGES && window.HXPAGES[ROUTE]) html = window.HXPAGES[ROUTE]();
     else html = renderPlaceholder();
-    ROOT.innerHTML = '<div class="hx' + slc() + '">' + html + '</div>';
+    ROOT.innerHTML = '<div class="hx' + slc() + '">' + relabel(html) + '</div>';
     afterRender();
   }
   var AFTER = [];
@@ -405,7 +420,7 @@
   function vacForm(v, prefill, onSaved) {
     if (window.HXREC) return window.HXREC.form(v, prefill, onSaved);
     var isNew = !v; var x = v || Object.assign({ name: '', desc: '', openings: 1, company: '', site: '', dept: '', position: '', grade: '', owner: 'Sanya Patel (HR)', lastDate: '', targetJoin: '', reminders: [{ days: 7, to: 'Owner + HR' }, { days: 3, to: 'Owner + HR' }, { days: 1, to: 'Owner + HR' }], attachments: [] }, prefill || {});
-    var body = '<div class="hx-grid2">' + field('Vacancy name', inp('name', x.name), true) + field('Position / Designation', inp('position', x.position), true) + '</div>' +
+    var body = '<div class="hx-grid2">' + field('Vacancy name', inp('name', x.name), true) + field('Sub-Department', inp('position', x.position), true) + '</div>' +
       field('Description', ta('desc', x.desc), true, 'JD, responsibilities, requirements') +
       '<div class="hx-grid3">' + field('Hiring company', sel('company', M.companies, x.company, 'Select', 'data-chg="vcompany"'), true) + field('Site / Plant', sel('site', M.sites[x.company] || [], x.site, x.company ? 'Select' : 'Select company first'), true) + field('Department', sel('dept', M.departments, x.dept, 'Select'), true) + '</div>' +
       '<div class="hx-grid3">' + field('No. of openings', inp('openings', x.openings, 'number', 'min="1"'), true, isNew ? '' : 'Filled: ' + filled(x)) + field('Grade', sel('grade', M.grades, x.grade, 'None')) + field('Vacancy owner', sel('owner', M.users, x.owner, 'Select'), true, 'Receives the reminders') + '</div>' +
@@ -422,9 +437,9 @@
   ACTIONS.vacSave = function () {
     var f = formData(OV.querySelector('.hx-drawer-b')); clearErr(OV); var ok = true; var v = UI.vacEditing;
     function need(k, l) { if (!String(f[k] || '').trim()) { setErr(OV, l, 'Required'); ok = false; } }
-    need('name', 'Vacancy name'); need('position', 'Position / Designation'); need('desc', 'Description'); need('company', 'Hiring company'); need('site', 'Site / Plant'); need('dept', 'Department'); need('owner', 'Vacancy owner'); need('lastDate', 'Last date (closing date)');
+    need('name', 'Vacancy name'); need('position', 'Sub-Department'); need('desc', 'Description'); need('company', 'Hiring company'); need('site', 'Site / Plant'); need('dept', 'Department'); need('owner', 'Vacancy owner'); need('lastDate', 'Last date (closing date)');
     var op = parseInt(f.openings, 10); if (!(op >= 1)) { setErr(OV, 'No. of openings', 'Enter at least 1'); ok = false; }
-    if (v && op < filled(v)) { setErr(OV, 'No. of openings', filled(v) + ' candidates are already selected, openings cannot be less than ' + filled(v)); ok = false; }
+    if (v && op < filled(v)) { setErr(OV, 'No. of openings', filled(v) + ' candidates are already in Offer Accepted, openings cannot be less than ' + filled(v)); ok = false; }
     if (f.lastDate && daysUntil(f.lastDate) < 0 && (!v || f.lastDate !== v.lastDate)) { setErr(OV, 'Last date (closing date)', 'The last date cannot be in the past'); ok = false; }
     if (f.targetJoin && f.lastDate && parse(f.targetJoin) <= parse(f.lastDate)) { setErr(OV, 'Target joining date', 'Must be after the last date'); ok = false; }
     if (!ok) return;
@@ -451,7 +466,7 @@
     var v = vac(id); refreshVacancy(v);
     var cands = DB.candidates.filter(function (c) { return c.vacancy === v.id; });
     var expiredPrompt = v.status === 'Expired' ? '<div class="hx-li" style="background:#FEE2E2;border-color:#fecaca"><div><b>The last date has passed and openings are not filled.</b><div class="hx-help">Extend the last date or close the vacancy.</div></div><div class="hx-row"><button class="hx-btn sm" data-act="vacExtend" data-id="' + v.id + '">Extend last date</button><button class="hx-btn sm danger" data-act="vacCloseNow" data-id="' + v.id + '">Close vacancy</button></div></div>' : '';
-    var body = expiredPrompt + '<div class="hx-row">' + st(v.status) + countdown(v) + '</div><div class="hx-kv"><div><span>Company</span><b>' + esc(v.company) + '</b></div><div><span>Site / Plant</span><b>' + esc(v.site) + '</b></div><div><span>Department</span><b>' + esc(v.dept) + '</b></div><div><span>Position</span><b>' + esc(v.position) + '</b></div><div><span>Grade</span><b>' + esc(v.grade || '-') + '</b></div><div><span>Owner</span><b>' + esc(v.owner) + '</b></div><div><span>Openings</span><b>' + filled(v) + ' / ' + v.openings + '</b></div><div><span>Last date</span><b>' + fmt(v.lastDate) + '</b></div><div><span>Target joining</span><b>' + fmt(v.targetJoin) + '</b></div></div>' +
+    var body = expiredPrompt + '<div class="hx-row">' + st(v.status) + countdown(v) + '</div><div class="hx-kv"><div><span>Company</span><b>' + esc(v.company) + '</b></div><div><span>Site / Plant</span><b>' + esc(v.site) + '</b></div><div><span>Department</span><b>' + esc(v.dept) + '</b></div><div><span>Sub-Department</span><b>' + esc(v.position) + '</b></div><div><span>Grade</span><b>' + esc(v.grade || '-') + '</b></div><div><span>Owner</span><b>' + esc(v.owner) + '</b></div><div><span>Openings</span><b>' + filled(v) + ' / ' + v.openings + '</b></div><div><span>Last date</span><b>' + fmt(v.lastDate) + '</b></div><div><span>Target joining</span><b>' + fmt(v.targetJoin) + '</b></div></div>' +
       '<p class="hx-sub">Description</p><p>' + esc(v.desc) + '</p>' + (v.attachments && v.attachments.length ? '<p class="hx-help">Attachments: ' + esc(v.attachments.join(', ')) + '</p>' : '') +
       '<p class="hx-sub">Reminders</p><p class="hx-help">' + ((v.reminders || []).map(function (r) { return r.days + ' days before (' + r.to + ')'; }).join(', ') || 'None') + '</p>' +
       '<div class="hx-row" style="justify-content:space-between"><p class="hx-sub">Remind me</p><button class="hx-btn sm" data-act="remindMe" data-id="' + v.id + '">+ Remind me</button></div>' + ((v.custom || []).length ? '<div class="hx-list">' + v.custom.map(function (r, i) { return '<div class="hx-li"><div><b>' + esc(r.note) + '</b><div class="hx-help">' + fmt(r.date) + '</div></div><button class="hx-btn sm ghost" data-act="remindDel" data-id="' + v.id + '" data-i="' + i + '">Remove</button></div>'; }).join('') + '</div>' : '<p class="hx-help">No custom reminders.</p>') +
@@ -480,7 +495,7 @@
   CHANGES.cvac = function (t) { R.cvac = t.value; render(); };
   CHANGES.unlinked = function (t) { R.unlinked = t.checked; render(); };
 
-  var CAND_ACT = { 'Shortlisted': 'Shortlist', 'Selected': 'Select', 'Rejected': 'Reject', 'On hold': 'Put on hold', 'Backed off': 'Mark as backed off' };
+  var CAND_ACT = { 'Shortlisted': 'Shortlist', 'Selected': 'Mark as Offer Accepted', 'Rejected': 'Reject', 'On hold': 'Put on hold', 'Backed off': 'Mark as backed off' };
   ACTIONS.candMenu = function (b, e) {
     e.stopPropagation(); var c = cand(b.dataset.id), cs = caseOf(c.id);
     var items = [{ label: 'View', fn: function () { candView(c.id); } }, { label: 'Edit', fn: function () { candForm(c); } }];
@@ -495,7 +510,7 @@
     menu(b, (CAND_FLOW[c.status] || []).map(function (n) { return { label: CAND_ACT[n] || 'Move to ' + n, fn: function () { ACTIONS.candStatus({ dataset: { id: c.id, v: n } }); } }; }));
   };
   function candDelete(c) {
-    if (caseOf(c.id) || c.status === 'Selected' || c.status === 'Rejected' || c.status === 'Backed off') { modal('Delete not allowed', '<p class="hx-help">' + (caseOf(c.id) || c.status === 'Selected' ? 'This candidate is selected or has an onboarding case, so the record must stay.' : 'This candidate is ' + esc(c.status) + '. The record is needed to check if the same person applies again.') + '</p>', '<button class="hx-btn" data-act="mclose">Close</button>'); return; }
+    if (caseOf(c.id) || c.status === 'Selected' || c.status === 'Rejected' || c.status === 'Backed off') { modal('Delete not allowed', '<p class="hx-help">' + (caseOf(c.id) || c.status === 'Selected' ? 'This candidate is in Offer Accepted or has an onboarding case, so the record must stay.' : 'This candidate is ' + esc(c.status) + '. The record is needed to check if the same person applies again.') + '</p>', '<button class="hx-btn" data-act="mclose">Close</button>'); return; }
     confirmBox('Delete candidate?', cname(c) + ' (' + c.id + ') and their interviews will be removed from the lists. The deletion is noted in the audit log.', 'Delete', function () {
       DB.deletedCandidates = (DB.deletedCandidates || []).concat({ candidate: c, interviews: DB.interviews.filter(function (i) { return i.cand === c.id; }), date: iso(today()) });
       DB.interviews = DB.interviews.filter(function (i) { return i.cand !== c.id; });
@@ -530,7 +545,7 @@
       var t = existing || c;
       if (!t) { t = { id: next('CAN'), stage: 'Screening', status: 'New', reason: '', statusDate: iso(today()), history: [], empId: '' }; DB.candidates.unshift(t); t.history.push({ date: iso(today()), text: 'Candidate added' }); }
       if (newApplication) { t.history.push({ date: iso(today()), text: 'New application created on the same profile (previous: ' + t.status + ')' }); t.status = 'New'; t.stage = 'Screening'; t.reason = ''; t.statusDate = iso(today()); }
-      Object.assign(t, { company: (vac(f.vacancy) || {}).company || f.company || t.company || '', first: f.first.trim(), last: f.last.trim(), dob: f.dob, vacancy: f.vacancy || null, cv: f.cv, cvStatus: f.cvStatus, phone: f.phone, email: f.email, education: f.education, exp: f.exp, relExp: f.relExp, source: f.source, notice: f.notice, curSal: f.curSal, expSal: f.expSal, offSal: f.offSal, remarks: f.remarks });
+      Object.assign(t, { company: (vac(f.vacancy) || {}).company || f.company || t.company || '', first: f.first.trim(), last: f.last.trim(), dob: f.dob, vacancy: f.vacancy || null, cv: f.cv, cvStatus: f.cvStatus, phone: f.phone, email: f.email, education: f.education, exp: f.exp, relExp: f.relExp, source: f.source, notice: f.notice, curSal: f.curSal, expSal: f.expSal, offSal: f.offSal, salCur: f.salCur || t.salCur || 'USD', remarks: f.remarks });
       R.unlinked = !t.vacancy;
       audit((c ? 'Edited ' : 'Saved ') + t.id); closeOverlay(); closeModal(); rerender(); toast(c ? 'Candidate saved' : 'Candidate added');
       if (UI.candSaved) { var cb = UI.candSaved; UI.candSaved = null; cb(t); }
@@ -575,7 +590,7 @@
     var body = '<div class="hx-row">' + st(c.status) + (c.reason ? chip(c.reason, 'c-gray') : '') + (c.empId ? chip(c.empId, 'c-navy') : '') + chip('Stage: ' + c.stage, 'c-navy') + '</div>' +
       (nexts.length ? '' : '<p class="hx-help">' + (c.status === 'Rejected' ? 'The same person can apply again as a new entry after ' + M.reapplyMonths + ' months.' : c.status === 'Backed off' ? 'Can be added again (with a warning).' : '') + '</p>') +
       (cs && !window.HXREC ? '<div class="hx-li"><div><b>Onboarding case ' + cs.id + '</b><div class="hx-help">Stage: ' + esc(cs.exception || cs.stage) + '</div></div><button class="hx-btn sm" data-act="openCaseFromCand" data-id="' + cs.id + '">Open case</button></div>' : '') +
-      '<div class="hx-kv"><div><span>Vacancy</span><b>' + esc(v ? v.name : 'Unlinked') + '</b></div><div><span>Date of birth</span><b>' + fmtDMY(c.dob) + '</b></div><div><span>Phone</span><b>' + esc(c.phone) + '</b></div><div><span>Email</span><b>' + esc(c.email) + '</b></div><div><span>CV</span><b>' + esc(c.cv || '-') + ' · ' + esc(c.cvStatus) + '</b></div><div><span>Source</span><b>' + esc(c.source || '-') + '</b></div><div><span>Experience</span><b>' + esc(c.exp || 0) + ' yrs (' + esc(c.relExp || 0) + ' relevant)</b></div><div><span>Notice period</span><b>' + esc(c.notice || '-') + ' days</b></div><div><span>Expected / Offered</span><b>' + money(c.expSal) + ' / ' + money(c.offSal) + '</b></div></div>' +
+      '<div class="hx-kv"><div><span>Vacancy</span><b>' + esc(v ? v.name : 'Unlinked') + '</b></div><div><span>Date of birth</span><b>' + fmtDMY(c.dob) + '</b></div><div><span>Phone</span><b>' + esc(c.phone) + '</b></div><div><span>Email</span><b>' + esc(c.email) + '</b></div><div><span>CV</span><b>' + esc(c.cv || '-') + ' · ' + esc(c.cvStatus) + '</b></div><div><span>Source</span><b>' + esc(c.source || '-') + '</b></div><div><span>Experience</span><b>' + esc(c.exp || 0) + ' yrs (' + esc(c.relExp || 0) + ' relevant)</b></div><div><span>Notice period</span><b>' + esc(c.notice || '-') + ' days</b></div><div><span>Expected / Offered</span><b>' + money(c.expSal, window.HXCUR.cand(c)) + ' / ' + money(c.offSal, window.HXCUR.offer(c)) + '</b></div></div>' +
       '<p class="hx-sub">Interviews</p>' + (window.HXREC && window.HXREC.intRows ? window.HXREC.intRows(ints) : ints.length ? '<div class="hx-list">' + ints.map(function (i) { return '<div class="hx-li"><div><b>' + esc(i.round) + '</b><div class="hx-help">' + esc(i.panel.join(', ')) + ' · ' + fmt(i.at) + '</div></div>' + st(i.status) + (i.feedback.length ? chip(i.feedback[0].rec, i.feedback[0].rec === 'Recommend' ? 'c-green' : i.feedback[0].rec === 'Hold' ? 'c-amber' : 'c-red') : '') + '</div>'; }).join('') + '</div>' : '<p class="hx-help">No interviews yet.</p>') +
       '<p class="hx-sub">History</p><div class="hx-list">' + (c.history || []).slice().reverse().map(function (h) { return '<div class="hx-li"><span>' + esc(h.text) + '</span><span class="hx-help">' + fmt(h.date) + '</span></div>'; }).join('') + '</div>';
     drawer(esc(cname(c)), c.id, body, '<button class="hx-btn pri" data-act="intNewFor" data-id="' + c.id + '">Schedule interview</button>');
@@ -609,7 +624,7 @@
     var v = vac(c.vacancy);
     if (!v || v.status === 'Closed') return linkVacancyPopup(c);
     if (filled(v) >= v.openings) { modal('Openings are full', '<p class="hx-help">Openings are full – increase openings or choose another vacancy.</p>', '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn" data-act="mok">Choose another vacancy</button>'); UI.mok = function () { closeModal(); linkVacancyPopup(c); return false; }; return; }
-    confirmBox('Select ' + cname(c) + '?', 'An onboarding case will open in Docs pending.', 'Select', function () { doSelect(c, v); });
+    confirmBox('Move ' + cname(c) + ' to Offer Accepted?', 'An onboarding case will open in Docs pending.', 'Confirm', function () { doSelect(c, v); });
   }
   function linkVacancyPopup(c) {
     if (window.HXREC && window.HXREC.askVacancy) return window.HXREC.askVacancy(c);
@@ -635,11 +650,11 @@
     } else if (cs.exception) { cs.exception = ''; cs.history.push({ date: iso(today()), text: 'Case reactivated' }); }
     refreshVacancy(v);
     audit('Selected ' + c.id + ' for ' + v.id + ', case ' + cs.id);
-    save(); render(); closeOverlay(); toast(cname(c) + ' selected. Onboarding case ' + cs.id + ' opened.');
+    save(); render(); closeOverlay(); toast(cname(c) + ' moved to Offer Accepted. Onboarding case ' + cs.id + ' opened.');
   }
   function checklistFor(v, owner) {
     var tpl = (DB.masters && DB.masters.checklists) || [];
-    var t = tpl.find(function (x) { return norm(x.role) !== 'all roles' && norm(v.position || '').indexOf(norm(x.role).replace(/s$/, '')) >= 0; }) || tpl.find(function (x) { return norm(x.role) === 'all roles'; }) || { tasks: ['Collect passport copy', 'Medical fitness', 'Police clearance', 'Sign contract', 'Work permit application', 'Book joining ticket'] };
+    var t = tpl.find(function (x) { return norm(x.role) !== 'all roles' && norm([v.name, v.position].join(' ')).indexOf(norm(x.role).replace(/s$/, '')) >= 0; }) || tpl.find(function (x) { return norm(x.role) === 'all roles'; }) || { tasks: ['Collect passport copy', 'Medical fitness', 'Police clearance', 'Sign contract', 'Work permit application', 'Book joining ticket'] };
     return t.tasks.map(function (task, i) { var o = /permit|police/i.test(task) ? 'Ruth Doe (Permits)' : /ticket|travel/i.test(task) ? 'Tom Paye (Travel)' : owner; return { task: task, owner: o, due: addDays(3 + i * 3), status: 'Pending', verified: '', note: '' }; });
   }
   function newCase(c, v) {
@@ -647,10 +662,10 @@
     return { id: next('ONB'), cand: c.id, stage: 'Docs pending', owner: owner, target: v.targetJoin || addDays(30), exception: '', created: iso(today()),
       checklist: checklistFor(v, owner),
       docs: DOC_TYPES.map(function (t) { return { type: t, file: '', no: '', issue: '', expiry: '', status: 'Pending', later: t === 'References' }; }),
-      contract: { start: '', term: '', salary: c.offSal || '', currency: 'USD', benefits: [], paid: '', unpaid: '', probation: '', empSigned: '', coSigned: '', copy: '' },
+      contract: { start: '', term: '', salary: c.offSal || '', currency: window.HXCUR.offer(c), allowances: [], benefits: [], paid: '', unpaid: '', probation: '', empSigned: '', coSigned: '', copy: '' },
       visa: { invite: '', inviteFile: '', ref: '', status: 'Not started', itinerary: '', invoice: '', legs: [], agent: '', family: [], pickup: '', drop: '', room: '' },
       expenses: [], arrival: { at: '', pickup: false, manager: '', site: v.site || '', room: '', joinDate: '', joinForm: '', bank: { name: '', acc: '', branch: '' }, emergency: { name: '', rel: '', phone: '' }, signoffs: [] },
-      excLog: [], history: [{ date: iso(today()), text: 'Case opened from Recruitment (Selected)' }] };
+      excLog: [], history: [{ date: iso(today()), text: 'Case opened from Recruitment (Offer Accepted)' }] };
   }
 
   // ----- interviews -----
@@ -669,7 +684,7 @@
   ACTIONS.intMenu = function (b, e) {
     e.stopPropagation(); var i = DB.interviews.find(function (x) { return x.id === b.dataset.id; });
     var items = [{ label: 'View', fn: function () { ACTIONS.intView({ dataset: { id: i.id } }); } }];
-    if (i.status === 'Scheduled' || i.status === 'Rescheduled') { items.push({ label: 'Give feedback', fn: function () { feedbackForm(i); } }); items.push({ label: 'Reschedule', fn: function () { intForm(i); } }); items.push({ label: 'Cancel interview', danger: true, fn: function () { i.status = 'Cancelled'; audit('Cancelled ' + i.id); rerender(); toast('Interview cancelled'); } }); }
+    if (i.status === 'Scheduled' || i.status === 'Rescheduled') { items.push({ label: 'Give feedback', fn: function () { feedbackForm(i); } }); items.push({ label: 'Reschedule', fn: function () { intForm(i); } }); items.push({ label: 'Mark as Non-Applicable', fn: function () { window.HXREC.intNa(i); } }); items.push({ label: 'Cancel interview', danger: true, fn: function () { i.status = 'Cancelled'; audit('Cancelled ' + i.id); rerender(); toast('Interview cancelled'); } }); }
     if (i.feedback.length) items.push({ label: 'View feedback', fn: function () { feedbackView(i); } });
     menu(b, items);
   };
@@ -701,7 +716,7 @@
   function feedbackForm(i) {
     if (window.HXREC && window.HXREC.fbForm) return window.HXREC.fbForm(i);
     var c = cand(i.cand), v = vac(c.vacancy) || {};
-    var body = '<div class="hx-kv"><div><span>Candidate</span><b>' + esc(cname(c)) + '</b></div><div><span>Position</span><b>' + esc(v.position || '-') + '</b></div><div><span>Department</span><b>' + esc(v.dept || '-') + '</b></div><div><span>Date</span><b>' + fmt(i.at) + '</b></div><div><span>Interviewer</span><b>' + esc(i.panel[0]) + '</b></div><div><span>Experience</span><b>' + esc(c.exp || 0) + ' yrs</b></div></div>' +
+    var body = '<div class="hx-kv"><div><span>Candidate</span><b>' + esc(cname(c)) + '</b></div><div><span>Sub-Department</span><b>' + esc(v.position || '-') + '</b></div><div><span>Department</span><b>' + esc(v.dept || '-') + '</b></div><div><span>Date</span><b>' + fmt(i.at) + '</b></div><div><span>Interviewer</span><b>' + esc(i.panel[0]) + '</b></div><div><span>Experience</span><b>' + esc(c.exp || 0) + ' yrs</b></div></div>' +
       CRIT.map(function (k, n) { return field(k, '<div class="hx-rate" data-rate="' + n + '">' + [1, 2, 3, 4, 5].map(function (s) { return '<button type="button" data-act="rate" data-v="' + s + '">' + s + '</button>'; }).join('') + '</div>', true); }).join('') +
       field('Remarks', ta('remarks', ''), true) + '<div class="hx-grid2">' + field('Expected salary (USD)', inp('expSal', c.expSal, 'number')) + field('Notice period (days)', inp('notice', c.notice, 'number')) + '</div>' +
       '<div class="hx-grid2">' + field('Recommendation', sel('rec', ['Recommend', 'Hold', 'Not recommend'], '', 'Select'), true) + field('Attachment', fileInp('att', '')) + '</div>' + field('Type your full name', inp('sign', ''), true) +
@@ -750,7 +765,7 @@
       field('Signed offline approval', fileInp('approvalFile', o.approvalFile)) +
       '<div class="hx-grid3">' + field('Approved salary (USD)', inp('salary', o.salary, 'number')) + field('Offer issued date', inp('issued', o.issued, 'date')) + field('Offer status', sel('status', ['Issued', 'Negotiating', 'Accepted', 'Declined'], o.status, 'Not issued')) + '</div>' + field('Negotiation notes', ta('notes', o.notes)) +
       '<p class="hx-help">Interview status, recommendation, candidate status, offer and actual joining are tracked as five separate fields.</p>';
-    drawer('Decision and offer – ' + esc(cname(c)), c.id + ' · ' + c.status, body, (c.status !== 'Selected' && !nx ? '<button class="hx-btn" data-act="offerToSelect" data-id="' + c.id + '">Mark candidate Selected</button>' : '') + '<button class="hx-btn pri" data-act="offerSave">Save offer</button>');
+    drawer('Decision and offer – ' + esc(cname(c)), c.id + ' · ' + lbl(c.status), body, (c.status !== 'Selected' && !nx ? '<button class="hx-btn" data-act="offerToSelect" data-id="' + c.id + '">Move to Offer Accepted</button>' : '') + '<button class="hx-btn pri" data-act="offerSave">Save offer</button>');
     UI.offer = o; UI.offerCand = c;
   }
   ACTIONS.offerApprove = function () { var o = UI.offer, nx = o.chain.find(function (s) { return !s.done; }); nx.done = true; nx.comment = OV.querySelector('[name="dc"]').value; audit('Offer step approved: ' + nx.step + ' for ' + o.cand); save(); render(); offerView(UI.offerCand, o); toast(nx.step + ' approved'); };
@@ -764,7 +779,7 @@
   var O = { q: '', company: '', owner: '', overdue: false, exc: false };
   function caseCand(cs) { return cand(cs.cand) || {}; }
   function caseVac(cs) { return vac(caseCand(cs).vacancy) || {}; }
-  function overdueTasks(cs) { return cs.checklist.filter(function (t) { return t.status !== 'Verified' && t.status !== 'Received' && daysUntil(t.due) < 0; }).length; }
+  function overdueTasks(cs) { return cs.checklist.filter(function (t) { return t.status !== 'Verified' && t.status !== 'Received' && t.status !== 'Non-Applicable' && daysUntil(t.due) < 0; }).length; }
   function caseAlerts(cs) {
     var a = [];
     var od = overdueTasks(cs); if (od) a.push(chip(od + (od === 1 ? ' task overdue' : ' tasks overdue'), 'c-red'));
@@ -781,11 +796,11 @@
     return '<div class="hx-kbh"><p class="hx-kbh-k">HRMS</p><p class="hx-kbh-t">Onboarding</p></div><div class="hx-kb" id="hx-kb">' + cols.map(kcol).join('') + '</div>';
   }
   function kcol(col) {
-    var q = norm(OCOL.q[col.id] || ''), collapsed = !!OCOL.closed[col.id];
+    var q = norm(OCOL.q[col.id] || ''), collapsed = false;
     var items = col.items.filter(function (cs) { var c = caseCand(cs), v = caseVac(cs); return !q || norm(cname(c) + (v.position || '') + (v.dept || '')).indexOf(q) >= 0; });
     var head = '<div class="hx-kh"><span class="hx-kh-t">' + esc(col.id) + '</span><span class="hx-kh-n">' + col.items.length + '</span><span class="hx-kh-s"></span>' +
-      (OCOL.open[col.id] ? '<input class="hx-kh-q" data-inp="colq" data-col="' + esc(col.id) + '" value="' + esc(OCOL.q[col.id] || '') + '" placeholder="Search">' : '') +
-      '<button class="hx-kh-b" data-act="colSearch" data-col="' + esc(col.id) + '" aria-label="Search ' + esc(col.id) + '">' + IC.search + '</button>' + (STAGE_PROPS[col.id] ? '<button class="hx-kh-b" data-act="colMenu" data-col="' + esc(col.id) + '" aria-label="' + esc(col.id) + ' actions">' + IC.dots + '</button>' : '') + '<button class="hx-kh-b' + (collapsed ? ' up' : '') + '" data-act="colToggle" data-col="' + esc(col.id) + '" aria-label="Collapse ' + esc(col.id) + '">' + IC.chev + '</button></div>';
+      (OCOL.open[col.id] ? '<div class="hx-kh-o' + (OCOL.just === col.id ? ' in' : '') + '">' + IC.search + '<input class="hx-kh-q" data-inp="colq" data-col="' + esc(col.id) + '" value="' + esc(OCOL.q[col.id] || '') + '" placeholder="Search ' + esc(col.id) + '" aria-label="Search ' + esc(col.id) + '"><button type="button" class="hx-kh-b" data-act="colSearch" data-col="' + esc(col.id) + '" aria-label="Close search" title="Close search">' + IC.x + '</button></div>' : '') +
+      '<button class="hx-kh-b" data-act="colSearch" data-col="' + esc(col.id) + '" aria-label="Search ' + esc(col.id) + '">' + IC.search + '</button>' + (STAGE_PROPS[col.id] ? '<button class="hx-kh-b" data-act="colMenu" data-col="' + esc(col.id) + '" aria-label="' + esc(col.id) + ' actions">' + IC.dots + '</button>' : '') + '</div>';
     return '<div class="hx-kc' + (collapsed ? ' collapsed' : '') + '" data-stage="' + esc(col.id) + '"' + (col.exc ? '' : ' data-drop="1"') + '>' + head + (collapsed ? '' : '<div class="hx-kc-b">' + (items.length ? items.map(card).join('') : '<p class="hx-kc-empty">No cases</p>') + '</div>') + '</div>';
   }
   var IC = {
@@ -803,10 +818,10 @@
     if (cs.exception) return ['red', cs.exception];
     var od = overdueTasks(cs);
     if (cs.stage === 'Joined') return ['green', c.empId || 'Joined'];
-    if (cs.stage === 'Docs pending') { var ok = cs.docs.filter(function (d) { return d.status === 'Verified' || d.later; }).length; return od ? ['red', od + ' overdue'] : ['amber', ok + ' of ' + cs.docs.length + ' docs']; }
+    if (cs.stage === 'Docs pending') { var need = cs.docs.filter(function (d) { return d.status !== 'Non-Applicable'; }), ok = need.filter(function (d) { return d.status === 'Verified' || d.later; }).length; return od ? ['red', od + ' overdue'] : ['amber', ok + ' of ' + need.length + ' docs']; }
     if (cs.stage === 'Visa in process') return [cs.visa.status === 'Approved' ? 'green' : 'amber', 'Visa ' + cs.visa.status.toLowerCase()];
     if (cs.stage === 'Ticketed' && cs.visa.legs[0]) return ['amber', 'Departs ' + fmt(cs.visa.legs[0].dep).slice(0, 6)];
-    if (cs.stage === 'Arrived') return od ? ['red', od + ' overdue'] : ['green', 'Room ' + (cs.arrival.room || cs.visa.room || '-')];
+    if (cs.stage === 'Arrived') return od ? ['red', od + ' overdue'] : ['green', cs.arrival.at ? 'Arrived ' + fmt(cs.arrival.at).slice(0, 6) : 'Arrived'];
     if (od) return ['red', od + ' overdue'];
     return ['amber', 'Joins ' + fmt(cs.target).slice(0, 6)];
   }
@@ -821,8 +836,13 @@
       '<div class="hx-ktags"><span class="hx-kt gray">' + esc(v.dept || '-') + '</span><span class="hx-kt blue">' + esc((v.site || '').split(' ')[0] || 'Site') + '</span><span class="hx-kt ' + stt[0] + '">' + esc(stt[1]) + '</span></div>' +
       (window.HXONB && window.HXONB.foot ? window.HXONB.foot(cs) + '</div>' : '<div class="hx-kfoot"><span class="hx-kavs">' + people.map(function (p) { return '<span class="hx-kav sm" title="' + esc(p) + '">' + initials(p.replace(/\s*\(.*\)/, '')) + '</span>'; }).join('') + '</span><span class="hx-kicons"><button data-act="cardTab" data-id="' + cs.id + '" data-v="arrival" aria-label="Joining date">' + IC.cal + '</button><button data-act="cardTab" data-id="' + cs.id + '" data-v="docs" aria-label="Documents">' + IC.doc + '</button></span></div></div>');
   }
-  ACTIONS.colSearch = function (b) { var k = b.dataset.col; OCOL.open[k] = !OCOL.open[k]; if (!OCOL.open[k]) OCOL.q[k] = ''; render(); var n = ROOT.querySelector('[data-inp="colq"][data-col="' + k + '"]'); if (n) n.focus(); };
-  ACTIONS.colToggle = function (b) { var k = b.dataset.col; OCOL.closed[k] = !OCOL.closed[k]; render(); };
+  /* the box slides back before the board is drawn again */
+  function khOut(b, fn) { var o = b.closest('.hx-kh-o'); if (!o) return fn(); o.classList.remove('in'); o.classList.add('out'); setTimeout(fn, 160); }
+  ACTIONS.colSearch = function (b) {
+    var k = b.dataset.col; function foc(s) { var n = ROOT.querySelector(s + '[data-col="' + k + '"]'); if (n) n.focus({ preventScroll: true }); }
+    khOut(b, function () { OCOL.open[k] = !b.closest('.hx-kh-o'); if (!OCOL.open[k]) OCOL.q[k] = ''; OCOL.just = OCOL.open[k] ? k : ''; render(); OCOL.just = ''; foc(OCOL.open[k] ? '[data-inp="colq"]' : '[data-act="colSearch"]'); });
+  };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && e.target.matches && e.target.matches('.hx-kh-q')) { e.stopPropagation(); e.target.parentNode.querySelector('.hx-kh-b').click(); } }, true);
   INPUTS.colq = function (t) { var k = t.dataset.col; OCOL.q[k] = t.value; var pos = t.selectionStart; render(); var n = ROOT.querySelector('[data-inp="colq"][data-col="' + k + '"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
   ACTIONS.cardOk = function (b, e) { e.stopPropagation(); var cs = DB.cases.find(function (x) { return x.id === b.dataset.id; }); var nx = STAGES[STAGES.indexOf(cs.stage) + 1]; if (nx) moveCase(cs, nx); };
   ACTIONS.cardX = function (b, e) { e.stopPropagation(); UI.caseId = b.dataset.id; ACTIONS.excMark({ dataset: { v: 'Declined' } }); };
@@ -847,7 +867,7 @@
     var miss = [];
     var c = caseCand(cs);
     if (STAGES.indexOf(to) >= STAGES.indexOf('Docs verified')) {
-      cs.docs.forEach(function (d) { if (d.status !== 'Verified' && !d.later) miss.push(d.type + ' not verified'); });
+      cs.docs.forEach(function (d) { if (d.status !== 'Verified' && d.status !== 'Non-Applicable' && !d.later) miss.push(d.type + ' not verified'); });
     }
     if (STAGES.indexOf(to) >= STAGES.indexOf('Contract signed')) {
       var k = cs.contract;
@@ -864,7 +884,7 @@
     }
     if (to === 'Joined') {
       var a = cs.arrival;
-      if (!a.manager) miss.push('Reporting manager'); if (!a.site) miss.push('Branch / Site'); if (!a.joinDate) miss.push('Joining date'); if (!a.joinForm) miss.push('Joining form'); if (!a.bank.name || !a.bank.acc) miss.push('Bank details'); if (!a.emergency.name || !a.emergency.phone) miss.push('Emergency contact');
+      if (!a.manager) miss.push('Reporting manager'); if (!a.site) miss.push('Site / Plant'); if (!a.joinDate) miss.push('Joining date'); if (!a.joinForm) miss.push('Joining form'); if (!a.bank.name || !a.bank.acc) miss.push('Bank details'); if (!a.emergency.name || !a.emergency.phone) miss.push('Emergency contact');
     }
     return miss;
   }
@@ -872,14 +892,9 @@
     if (!cs || cs.stage === to) return;
     if (cs.exception) { toast('This case is in Exceptions. Reopen it first.', true); return; }
     if (cs.stage === 'Joined') { toast('A joined case cannot move back', true); return; }
-    var fwd = STAGES.indexOf(to) > STAGES.indexOf(cs.stage);
-    if (fwd) {
-      var nx = STAGES[STAGES.indexOf(cs.stage) + 1];
-      if (nx !== to) toast('Cards move one stage at a time. Fill ' + nx + ' first.');
-      stageForm(cs, nx);
-    } else {
-      confirmBox('Move back to ' + to + '?', 'The case goes back from ' + cs.stage + ' to ' + to + '. Data already entered stays.', 'Move back', function () { doMove(cs, to); });
-    }
+    /* any stage can be opened at any time; the form of that stage saves on its own */
+    if (STAGES.indexOf(to) > STAGES.indexOf(cs.stage)) stageForm(cs, to, true);
+    else confirmBox('Move back to ' + to + '?', 'The case goes back from ' + cs.stage + ' to ' + to + '. Data already entered stays.', 'Move back', function () { if (cs.stages && cs.stages[to] === 'Completed') cs.stages[to] = 'In Progress'; doMove(cs, to); });
   }
   function tabFor(m) { if (/verified|Passport|Medical|Police|Yellow|Photograph|Education|Employment|References/.test(m)) return 'docs'; if (/Contract|Salary|leave|signed|Signed/.test(m)) return 'contract'; if (/Visa|flight|Itinerary/i.test(m)) return 'visa'; return 'arrival'; }
   function doMove(cs, to) { var was = cs.stage; cs.stage = to; cs.history.push({ date: iso(today()), text: 'Stage ' + was + ' → ' + to }); audit('Case ' + cs.id + ' ' + was + ' → ' + to); save(); render(); if (OV && UI.caseId === cs.id) caseView(cs.id, UI.caseTab); toast('Moved to ' + to); }
@@ -896,7 +911,7 @@
   // ----- stage property forms: same as SLINE Sales "Change to <stage>" — fill the stage's set properties, then the card moves -----
   function users() { return M.users; }
   function roomList2() { return roomOpts(); }
-  function allSites() { return [].concat.apply([], M.companies.map(function (co) { return M.sites[co]; })); }
+  function allSites() { return window.HXTREE.sites(); }
   function P(cs, st) { cs.props = cs.props || {}; cs.props[st] = cs.props[st] || {}; return cs.props[st]; }
   function leg0(cs) { if (!cs.visa.legs[0]) cs.visa.legs[0] = { from: '', to: '', no: '', dep: '', arr: '' }; return cs.visa.legs[0]; }
   function F(k, label, type, req, get, set, opts) { return { k: k, label: label, type: type, req: req, get: get, set: set, opts: opts }; }
@@ -941,7 +956,7 @@
     ] },
     'Joined': { sub: 'Joining gate: manager, joining form, bank and emergency contact', fields: [
       F('manager', 'Reporting manager', 'select', true, function (cs) { return cs.arrival.manager; }, function (cs, v) { cs.arrival.manager = v; }, function () { return ['Kofi Mensah', 'Rajesh Iyer', 'Helen Tarr', 'Joseph Boakai']; }),
-      F('site', 'Branch / Site', 'select', true, function (cs) { return cs.arrival.site; }, function (cs, v) { cs.arrival.site = v; }, allSites),
+      F('site', 'Site / Plant', 'select', true, function (cs) { return cs.arrival.site; }, function (cs, v) { cs.arrival.site = v; }, allSites),
       F('joinDate', 'Joining date', 'date', true, function (cs) { return cs.arrival.joinDate; }, function (cs, v) { cs.arrival.joinDate = v; }),
       F('joinForm', 'Joining form', 'file', true, function (cs) { return cs.arrival.joinForm; }, function (cs, v) { cs.arrival.joinForm = v; }),
       F('bankName', 'Bank name', 'text', true, function (cs) { return cs.arrival.bank.name; }, function (cs, v) { cs.arrival.bank.name = v; }),
@@ -966,8 +981,8 @@
     if (st === 'Ticketed') { var dep = f ? f.dep : (cs.visa.legs[0] || {}).dep, arr = f ? f.arr : (cs.visa.legs[0] || {}).arr; if (dep && arr && arr <= dep) miss.push('Arrival must be after departure'); }
     return miss;
   }
-  function stageForm(cs, to) {
-    if (window.HXONB) return window.HXONB.stageForm(cs, to);
+  function stageForm(cs, to, move) {
+    if (window.HXONB) return window.HXONB.stageForm(cs, to, move);
     var d = STAGE_PROPS[to]; if (!d) return doMove(cs, to);
     var c = caseCand(cs), flds = cfgFields(to);
     var docs = d.docs ? '<div class="hx-sp-docs">' + cs.docs.map(function (dd, i) { return '<div class="hx-sp-doc"><div class="hx-sp-dn"><b>' + esc(dd.type) + '</b>' + (dd.later ? '<span class="hx-kt gray">Can follow after arrival</span>' : '') + '<span class="hx-err" data-err="doc' + i + '"></span></div>' + '<div class="hx-flw hx-sp-file">' + fileInp('docf' + i, dd.file).replace(' readonly', ' readonly placeholder="Upload file"') + '</div><div class="hx-field hx-fl"><div class="hx-flw hx-sel">' + sel('docs' + i, ['Pending', 'Received', 'Verified'], dd.status) + '<label>Status</label></div></div></div>'; }).join('') + '</div>' : '';
@@ -1051,7 +1066,7 @@
     var cs = DB.cases.find(function (x) { return x.id === id; }); if (!cs) return;
     UI.caseId = id; UI.caseTab = tab || UI.caseTab || 'checklist'; if (UI.caseIdPrev !== id) { UI.caseTab = tab || 'checklist'; UI.caseIdPrev = id; }
     var c = caseCand(cs), v = caseVac(cs);
-    var headKV = '<div class="hx-kv"><div><span>Candidate ref</span><b>' + c.id + '</b></div><div><span>Employee ID</span><b>' + esc(c.empId || '-') + '</b></div><div><span>Position</span><b>' + esc(v.position || '-') + '</b></div><div><span>Company</span><b>' + esc(v.company || '-') + '</b></div><div><span>Site</span><b>' + esc(v.site || '-') + '</b></div><div><span>Department</span><b>' + esc(v.dept || '-') + '</b></div><div><span>Case owner</span><b>' + esc(cs.owner) + '</b></div><div><span>Stage</span><b>' + esc(cs.exception || cs.stage) + '</b></div><div><span>Target joining</span><b>' + fmt(cs.target) + '</b></div></div>';
+    var headKV = '<div class="hx-kv"><div><span>Candidate ref</span><b>' + c.id + '</b></div><div><span>Employee ID</span><b>' + esc(c.empId || '-') + '</b></div><div><span>Sub-Department</span><b>' + esc(v.position || '-') + '</b></div><div><span>Company</span><b>' + esc(v.company || '-') + '</b></div><div><span>Site</span><b>' + esc(v.site || '-') + '</b></div><div><span>Department</span><b>' + esc(v.dept || '-') + '</b></div><div><span>Case owner</span><b>' + esc(cs.owner) + '</b></div><div><span>Stage</span><b>' + esc(cs.exception || cs.stage) + '</b></div><div><span>Target joining</span><b>' + fmt(cs.target) + '</b></div></div>';
     var stageBar = '<div class="hx-steps">' + STAGES.map(function (s) { var i = STAGES.indexOf(s), cur = STAGES.indexOf(cs.stage); return chip(s, cs.exception ? 'c-gray' : i < cur ? 'c-green' : i === cur ? 'c-navy' : 'c-gray'); }).join('') + '</div>';
     var nextStage = STAGES[STAGES.indexOf(cs.stage) + 1];
     var actions = cs.exception ? '' : (nextStage && nextStage !== 'Joined' ? '<button class="hx-btn" data-act="caseNext">Change to ' + esc(nextStage) + '</button>' : '') + (cs.stage !== 'Joined' ? '<button class="hx-btn pri" data-act="caseJoin">Confirm Joined</button>' : '');
@@ -1136,7 +1151,7 @@
     if (t === 'arrival') {
       var a = cs.arrival;
       return '<div class="hx-grid3">' + field('Actual arrival', inp('at', a.at, 'datetime-local'), true) + field('Pickup done', '<label class="hx-check"><input type="checkbox" name="pickup"' + (a.pickup ? ' checked' : '') + '> Pickup completed</label>', true) + field('Room assigned', sel('room', roomOpts(), a.room || cs.visa.room, 'Select')) + '</div>' +
-        '<div class="hx-grid3">' + field('Reporting manager', sel('manager', ['Kofi Mensah', 'Rajesh Iyer', 'Helen Tarr', 'Joseph Boakai'], a.manager, 'Select'), true) + field('Branch / Site', sel('site', [].concat.apply([], M.companies.map(function (co) { return M.sites[co]; })), a.site, 'Select'), true) + field('Joining date', inp('joinDate', a.joinDate, 'date'), true) + '</div>' +
+        '<div class="hx-grid3">' + field('Reporting manager', sel('manager', ['Kofi Mensah', 'Rajesh Iyer', 'Helen Tarr', 'Joseph Boakai'], a.manager, 'Select'), true) + field('Site / Plant', sel('site', allSites(), a.site, 'Select'), true) + field('Joining date', inp('joinDate', a.joinDate, 'date'), true) + '</div>' +
         field('Joining form', fileInp('joinForm', a.joinForm), true) +
         '<p class="hx-sub">Bank details <span class="hx-tag">Restricted · masked in general views</span></p><div class="hx-grid3">' + field('Bank name', inp('bankName', a.bank.name), true) + field('Account no.', inp('bankAcc', a.bank.acc), true) + field('Branch', inp('bankBranch', a.bank.branch)) + '</div>' +
         '<p class="hx-sub">Emergency contact</p><div class="hx-grid3">' + field('Name', inp('emName', a.emergency.name), true) + field('Relation', inp('emRel', a.emergency.rel)) + field('Phone', inp('emPhone', a.emergency.phone), true) + '</div>' +
@@ -1353,7 +1368,6 @@
       DB.offers.forEach(function (o) { var nx = o.chain.find(function (s) { return !s.done; }); if (nx) t.push(['Offer approval: ' + cname(cand(o.cand)), nx.step, 'recruitment/offers']); });
       DB.expenses.filter(function (e) { return e.approval === 'Pending'; }).forEach(function (e) { t.push(['Expense ' + e.id + ' · ' + money(e.amount), ename(e.who), 'admin-expenses']); });
       DB.maint.filter(function (m) { return m.status === 'Requested'; }).forEach(function (m) { t.push(['Maintenance ' + m.id, (asset(m.asset) || {}).desc || '', 'assets/maintenance']); });
-      DB.recov.filter(function (r) { return r.status === 'Pending'; }).forEach(function (r) { t.push(['Recovery ' + r.id + ' · ' + money(r.amount), ename(r.who), 'admin-expenses/recoveries']); });
       DB.vacancies.forEach(function (v) { (v.custom || []).forEach(function (r) { if (daysUntil(r.date) <= 0) t.push(['Reminder: ' + r.note, v.name, 'recruitment/vacancies']); }); });
       out.push(widget('My tasks and pending approvals (' + t.length + ')', t.length ? '<div class="hx-list">' + t.slice(0, 7).map(function (x) { return '<div class="hx-li" style="cursor:pointer" data-act="go" data-v="' + x[2] + '"><div><b>' + esc(x[0]) + '</b><div class="hx-help">' + esc(x[1]) + '</div></div><span class="hx-help">Open</span></div>'; }).join('') + '</div>' : '<p class="hx-help">Nothing waiting on you.</p>'));
     }
@@ -1370,7 +1384,7 @@
     if (show('reviews')) out.push(widget('Performance reviews', mini([['Pending', DB.reviews.filter(function (r) { return r.status === 'Pending'; }).length, 'dashboard/reviews'], ['Overdue', DB.reviews.filter(function (r) { return r.status === 'Overdue'; }).length, 'dashboard/reviews'], ['Awaiting approval', DB.reviews.filter(function (r) { return r.status === 'Awaiting approval'; }).length, 'dashboard/reviews']])));
     if (show('lifecycle')) out.push(widget('Exits and transfers', mini([['Serving notice', DB.lifecycle.filter(function (l) { return l.status === 'Serving notice'; }).length, 'dashboard/lifecycle'], ['Clearance pending', DB.lifecycle.filter(function (l) { return l.status === 'Clearance pending'; }).length, 'dashboard/lifecycle'], ['Transfers pending', DB.lifecycle.filter(function (l) { return l.type === 'Transfer'; }).length, 'dashboard/lifecycle'], ['Rehire requests', DB.lifecycle.filter(function (l) { return l.type === 'Rehire'; }).length, 'dashboard/lifecycle']])));
     if (show('payroll')) out.push(widget('Payroll status', '<div class="hx-kv"><div><span>Current period</span><b>' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][today().getMonth()] + ' ' + today().getFullYear() + '</b></div><div><span>Exceptions</span><b>3</b></div><div><span>Lock state</span><b>Submitted</b></div></div><div class="hx-row"><button class="hx-btn sm" data-act="go" data-v="payroll">Open payroll</button></div>'));
-    if (show('assets')) { var A = byCo(DB.assets, function (a) { return a.company; }); out.push(widget('Assets', mini([['Issued / occupied', A.filter(function (a) { return a.status === 'Issued' || a.status === 'Occupied'; }).length, 'assets/register'], ['Under maintenance', A.filter(function (a) { return a.status === 'Under maintenance'; }).length, 'assets/maintenance'], ['Service due', A.filter(function (a) { return serviceDue(a) !== null && serviceDue(a) <= 14; }).length, 'assets/maintenance'], ['Pending recovery', DB.recov.filter(function (r) { return r.status === 'Pending'; }).length, 'admin-expenses/recoveries']]))); }
+    if (show('assets')) { var A = byCo(DB.assets, function (a) { return a.company; }); out.push(widget('Assets', mini([['Issued / occupied', A.filter(function (a) { return a.status === 'Issued' || a.status === 'Occupied'; }).length, 'assets/register'], ['Under maintenance', A.filter(function (a) { return a.status === 'Under maintenance'; }).length, 'assets/maintenance'], ['Service due', A.filter(function (a) { return serviceDue(a) !== null && serviceDue(a) <= 14; }).length, 'assets/maintenance']]))); }
     if (show('headcount')) { var hc = {}; DB.employees.forEach(function (e) { hc[e.company] = (hc[e.company] || 0) + 1; }); var joined = DB.cases.filter(function (x) { return x.stage === 'Joined'; }).length; out.push(widget('Headcount', '<div class="hx-list">' + Object.keys(hc).map(function (k) { return '<div class="hx-li" style="cursor:pointer" data-act="go" data-v="employees"><span>' + esc(k) + '</span><b>' + hc[k] + '</b></div>'; }).join('') + '</div><p class="hx-help">Joiners this period: ' + joined + ' · Exits: ' + DB.lifecycle.filter(function (l) { return l.type === 'Exit'; }).length + '</p>')); }
     return out.join('');
   }
@@ -1672,10 +1686,8 @@
     return rows;
   }
   function renderExpenses() {
-    var sub = subFromHash(); EX.tab = sub === 'recoveries' ? 'recoveries' : sub === 'facilities' ? 'facilities' : 'list';
-    var act = EX.tab === 'list' ? '<button class="hx-btn pri" data-act="expNew">+ New expense</button>' : EX.tab === 'recoveries' ? '<button class="hx-btn pri" data-act="recNew">+ New recovery</button>' : '';
-    var body = EX.tab === 'list' ? expList() : EX.tab === 'recoveries' ? recList() : '<section class="hx-sec"><div class="hx-sec-h"><p class="hx-sec-t">Facilities</p>' + chip('Optional', 'c-gray') + '</div><div class="hx-sec-b">' + empty('Mess, menu, inventory and toiletries. The scope is to be confirmed with Bubble Sir, so this section is not set up yet.') + '</div></section>';
-    return head('Admin Expenses', act) + '<div class="hx-body">' + sideNav('Admin Expenses', [['list', 'Expenses'], ['recoveries', 'Recoveries'], ['facilities', 'Facilities']], EX.tab, 'etab') + body + '</div>';
+    if (subFromHash()) setSub(''); EX.tab = 'list';
+    return head('Admin Expenses', '<button class="hx-btn pri" data-act="expNew">+ New expense</button>') + '<div class="hx-body">' + expList() + '</div>';
   }
   ACTIONS.etab = function (b) { setSub(b.dataset.v === 'list' ? '' : b.dataset.v); render(); };
   function expList() {
@@ -1738,7 +1750,7 @@
     else if (id === 'hx-alerts') { var a = m.alerts; body = '<div class="hx-grid2">' + field('Departure reminders (days before)', inp('travelBefore', a.travelBefore)) + field('Arrival reminders (days before)', inp('arrivalBefore', a.arrivalBefore)) + '</div>' + field('Same-day check', '<label class="hx-check"><input type="checkbox" name="sameDay"' + (a.sameDay ? ' checked' : '') + '> Check travel on the day</label>') + '<div class="hx-grid2">' + field('Home-leave reminders (days before)', inp('homeLeave', a.homeLeave)) + field('Document expiry windows (days)', inp('expiry', a.expiry)) + '</div>' + field('Reminder recipients', inp('recipients', a.recipients)) + saveBtn; }
     else if (id === 'hx-approvals') { body = '<table class="hx-table"><thead><tr><th>Request type</th><th>Approval chain</th><th>Approval limits</th></tr></thead><tbody>' + m.approvals.map(function (x, i) { return '<tr><td><b>' + esc(x.type) + '</b></td><td><input class="hx-input" name="chain' + i + '" value="' + esc(x.chain) + '"></td><td><input class="hx-input" name="limit' + i + '" value="' + esc(x.limit) + '"></td></tr>'; }).join('') + '</tbody></table>' + saveBtn; }
     else if (id === 'hx-grades') { var g = m.grades; body = '<div class="hx-grid2">' + listEditor('grades', g.grades, 'Job grades') + listEditor('designations', g.designations, 'Designations') + '</div><p class="hx-sub">Performance review cycle</p><div class="hx-grid2">' + field('Cycle / period', inp('cycle', g.cycle)) + field('Rating scale', inp('scale', g.scale), false, 'Pending client confirmation') + field('Weighting', inp('weighting', g.weighting), false, 'Pending client confirmation') + field('Reviewers', inp('reviewers', g.reviewers)) + '</div><p class="hx-help">Grade-based defaults are added once the client shares the rules.</p>' + saveBtn; }
-    else if (id === 'hx-leave') { var l = m.leave; body = '<table class="hx-table"><thead><tr><th>Leave type</th><th>Paid / unpaid</th></tr></thead><tbody>' + l.types.map(function (t, i) { return '<tr><td><input class="hx-input" name="lt' + i + '" value="' + esc(t[0]) + '"></td><td>' + sel('lp' + i, ['Paid', 'Unpaid'], t[1]) + '</td></tr>'; }).join('') + '</tbody></table><div><button class="hx-btn sm" data-act="ltAdd">+ Add leave type</button></div><div class="hx-grid3">' + field('Attendance codes', inp('codes', l.codes)) + field('Weekly off', inp('weeklyOff', l.weeklyOff)) + field('Contract entitlement rule', inp('entitlement', l.entitlement)) + '</div><p class="hx-help">Holidays stay in the existing Holidays section of each employment category.</p>' + saveBtn; }
+    else if (id === 'hx-leave') { var l = m.leave; body = '<div class="sl-rp-top"><p class="hx-sub">Leave types</p><button type="button" class="sl-add" data-act="ltAdd" aria-label="Add leave type" title="Add leave type"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><table class="hx-table"><thead><tr><th>Leave type</th><th>Paid / unpaid</th></tr></thead><tbody>' + l.types.map(function (t, i) { return '<tr><td><input class="hx-input" name="lt' + i + '" value="' + esc(t[0]) + '"></td><td>' + sel('lp' + i, ['Paid', 'Unpaid'], t[1]) + '</td></tr>'; }).join('') + '</tbody></table><div class="hx-grid3">' + field('Attendance codes', inp('codes', l.codes)) + field('Weekly off', inp('weeklyOff', l.weeklyOff)) + field('Contract entitlement rule', inp('entitlement', l.entitlement)) + '</div><p class="hx-help">Holidays stay in the existing Holidays section of each employment category.</p>' + saveBtn; }
     else if (id === 'hx-payroll') { var p = m.payroll; body = field('Earning heads', inp('earnings', p.earnings)) + field('Deduction heads', inp('deductions', p.deductions)) + '<div class="hx-grid3">' + field('Exchange rate', inp('rate', p.rate)) + field('Payment cycle', sel('cycle', ['Quarterly (monthly calculation)', 'Monthly'], p.cycle)) + field('Tally mapping', inp('tally', p.tally)) + '</div>' + saveBtn; }
     else if (id === 'hx-assets') { var s = m.assets; body = '<div class="hx-grid2">' + listEditor('movable', s.types.Movable, 'Movable asset types') + listEditor('immovable', s.types.Immovable, 'Immovable asset types') + '</div>' + listEditor('conditions', s.conditions, 'Conditions') + '<div class="hx-grid3">' + field('Maintenance approval limit (USD)', inp('approvalLimit', s.approvalLimit, 'number'), false, 'Above this, Management approves') + field('Re-approval when actual exceeds estimate by (%)', inp('overrunPct', s.overrunPct, 'number')) + field('Suggest replace when maintenance exceeds (% of cost)', inp('replacePct', s.replacePct, 'number')) + '</div><div class="hx-grid2">' + field('Depreciation source', inp('depreciation', s.depreciation)) + field('Shared damage rule', inp('sharedDamage', s.sharedDamage)) + '</div>' + saveBtn; }
     else if (id === 'hx-masking') { body = '<table class="hx-table"><thead><tr><th>Field</th><th>Masked in general views</th><th>Visible in full to</th></tr></thead><tbody>' + m.masking.map(function (x, i) { return '<tr><td><b>' + esc(x[0]) + '</b></td><td><input type="checkbox" name="mk' + i + '"' + (x[1] ? ' checked' : '') + '></td><td><input class="hx-input" name="mv' + i + '" value="' + esc(x[2]) + '"></td></tr>'; }).join('') + '</tbody></table><p class="hx-help">Roles and permissions themselves stay in the existing Roles & Permissions section.</p>' + saveBtn; }
@@ -1814,7 +1826,7 @@
   }
   window.addEventListener('hashchange', function () { setTimeout(syncDock, 50); });
   setInterval(syncDock, 700);
-  window.__HXK = { candDelete: candDelete, doSelect: doSelect, selectFlow: selectFlow, menu: menu, closeModal: closeModal, gate: gate, doMove: doMove, roomOpts: roomOpts, CHANGES: CHANGES, M: M, vac: vac, cand: cand, filled: filled, linkedCount: linkedCount, countdown: countdown, st: st, inp: inp, sel: sel, opts: opts, fileInp: fileInp, formData: formData, clearErr: clearErr, enhance: enhance, refreshVacancy: refreshVacancy, audit: audit, next: next, confirmBox: confirmBox, get OV() { return OV; }, get MD() { return MD; }, get ROOT() { return ROOT; }, get ROUTE() { return ROUTE; }, get CTX() { return CTX; }, get DRAG() { return DRAG; }, get DB() { return DB; }, get UI() { return UI; }, get AFTER() { return AFTER; }, STAGES: STAGES, IC: IC, STAGE_PROPS: STAGE_PROPS, ACTIONS: ACTIONS, INPUTS: INPUTS, subFromHash: subFromHash, bindDrag: bindDrag, kcol: kcol, closeOverlay: closeOverlay, render: render, caseCand: caseCand, caseVac: caseVac, statusTag: statusTag, esc: esc, norm: norm, cname: cname, initials: initials, fmt: fmt, daysUntil: daysUntil, money: money, cfgFields: cfgFields, spShow: spShow, caseTabBody: caseTabBody, drawer: drawer, curCase: curCase, iso: iso, today: today, save: save, toast: toast, moveCase: moveCase, modal: modal, field: field, ta: ta, setErr: setErr, set: function (n, f) { if (n === 'renderOnboarding') renderOnboarding = f; else if (n === 'caseView') caseView = f; } };
+  window.__HXK = { khOut: khOut, lbl: lbl, relabel: relabel, payField: payField, curField: curField, candDelete: candDelete, doSelect: doSelect, selectFlow: selectFlow, menu: menu, closeModal: closeModal, gate: gate, doMove: doMove, roomOpts: roomOpts, CHANGES: CHANGES, M: M, vac: vac, cand: cand, filled: filled, linkedCount: linkedCount, countdown: countdown, st: st, inp: inp, sel: sel, opts: opts, fileInp: fileInp, formData: formData, clearErr: clearErr, enhance: enhance, refreshVacancy: refreshVacancy, audit: audit, next: next, confirmBox: confirmBox, get OV() { return OV; }, get MD() { return MD; }, get ROOT() { return ROOT; }, get ROUTE() { return ROUTE; }, get CTX() { return CTX; }, get DRAG() { return DRAG; }, get DB() { return DB; }, get UI() { return UI; }, get AFTER() { return AFTER; }, STAGES: STAGES, IC: IC, STAGE_PROPS: STAGE_PROPS, ACTIONS: ACTIONS, INPUTS: INPUTS, subFromHash: subFromHash, bindDrag: bindDrag, kcol: kcol, closeOverlay: closeOverlay, render: render, caseCand: caseCand, caseVac: caseVac, statusTag: statusTag, esc: esc, norm: norm, cname: cname, initials: initials, fmt: fmt, daysUntil: daysUntil, money: money, cfgFields: cfgFields, spShow: spShow, caseTabBody: caseTabBody, drawer: drawer, curCase: curCase, iso: iso, today: today, save: save, toast: toast, moveCase: moveCase, modal: modal, field: field, ta: ta, setErr: setErr, set: function (n, f) { if (n === 'renderOnboarding') renderOnboarding = f; else if (n === 'caseView') caseView = f; } };
   // ---------- public API ----------
   load();
   window.HRMSX = {

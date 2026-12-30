@@ -93,7 +93,7 @@
         draw(box);
       } else if (box.previousElementSibling !== all) all.after(box);
     });
-    filter(); hideCats(); attTab(); dock(); names(); rateChip();
+    filter(); hideCats(); attTab(); dock(); rateChip();
   }
   function draw(box) { box.innerHTML = '<p class="mg-h">Management hierarchy</p><ul class="mg-l">' + treeHtml(TREE, 0) + '</ul>'; }
 
@@ -132,17 +132,6 @@
     var cells = [].slice.call(box.children), ci = cells.indexOf(row), e = emp; while (e.parentElement && e.parentElement !== box) e = e.parentElement; var ei = cells.indexOf(e); if (ci < 0 || ei < 0) return;
     var order = cells.slice(); order.splice(ei, 1); order.splice(order.indexOf(row) + 1, 0, e);
     order.forEach(function (c, i) { if (c.style.order !== String(i)) c.style.order = String(i); });
-  }
-
-  /* ---------- department names shown as higher-management names (same list, same flow, same filter) ---------- */
-  var MGMT = {"AC Maintenance": "Facilities Head", "Chair": "GM Furniture", "Cooler": "GM Appliances", "Electrical": "Chief Electrical Engineer", "Filmplant Cutting": "Film Conversion Manager", "Filmplant ELWA": "Plant Head - ELWA", "Filmplant Extruder": "Extrusion Head", "Filmplant printing": "Printing Manager", "Filmplant Warehouse": "Film Stores Manager", "Husky Plant": "Moulding Plant Head", "In-house Recycling": "Recycling Manager", "IT": "Chief Information Officer", "Machine Shop": "Engineering Head", "Multi-layer": "Multi-layer Plant Head", "Old Power Plant": "Captive Power Manager", "Paint Factory": "GM Paints", "Plumbing": "Civil Works Head", "Poly Tank": "GM Poly Tanks", "Power Plant": "Power Plant Head", "Power Plant Fabrication": "Steel Fabrication Head", "PVC Jamaica Road": "PVC Plant Head", "Recycle Warehouse": "Recycled Stock Manager", "Recycling": "GM Recycling", "Sales": "Chief Sales Officer", "Spare Parts Warehouse": "Stores & Spares Head"};
-  function names() {
-    if (!/^#\/(employees|attendance)(\/|\?|$)/.test(location.hash)) return;
-    var roots = qa(document, '[data-navigation-menu-section-id]:not([data-navigation-menu-section-id="all"])').concat(qa(document, 'div.grid'));
-    roots.forEach(function (r) {
-      var w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT), t;
-      while ((t = w.nextNode())) { var k = t.nodeValue.trim(); if (MGMT[k]) t.nodeValue = t.nodeValue.replace(k, MGMT[k]); }
-    });
   }
 
   /* ---------- the exchange-rate chip in the header sits on the right, next to the company menu ---------- */
