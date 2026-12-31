@@ -294,6 +294,11 @@
     menu.addEventListener('click', function (ev) { var b = ev.target.closest('button[data-v]'); if (!b) return; sel.value = clr && sel.value === b.dataset.v ? '' : b.dataset.v; closeDD(); btn.textContent = includeEmpty ? sel.options[sel.selectedIndex].textContent : ddText(sel); sel.dispatchEvent(new Event('change', { bubbles: true })); if (scope && scope !== ROOT) refreshDD(scope); });
     document.body.appendChild(menu); if (includeEmpty && r.left + menu.offsetWidth > window.innerWidth - 24) menu.style.left = Math.max(8, r.right - menu.offsetWidth) + 'px'; wrap.classList.add('open'); DDM = { menu: menu, wrap: wrap, sel: sel };
   }
+  /* a filter keeps its width whatever is chosen: that of its "All ..." option, else of its longest option */
+  function keepWidth(btn, sel) {
+    var o = [].slice.call(sel.options), now = btn.textContent, w = 0; if (!o.length || !btn.getClientRects().length) return; btn.title = now;
+    (o[0].value === '' ? [o[0]] : o).forEach(function (x) { btn.textContent = x.textContent; w = Math.max(w, btn.getBoundingClientRect().width); }); btn.textContent = now; if (w) btn.style.setProperty('width', Math.ceil(w) + 'px', 'important');
+  }
   function enhance(scope) {
     if (!scope) return;
     scope.querySelectorAll('.hx-sel > select.hx-select').forEach(function (sel) {
@@ -306,6 +311,7 @@
       var wrap = document.createElement('span'); wrap.className = 'hx-tsel'; sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
       var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'hx-tdd'; btn.textContent = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : ''; wrap.appendChild(btn);
       btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openDD(btn, sel, wrap, true, scope); });
+      keepWidth(btn, sel);
     });
   }
   function refreshDD(scope) { scope.querySelectorAll('.hx-sel').forEach(function (w) { var s = w.querySelector('select'), b = w.querySelector('.hx-dd'); if (s && b) b.textContent = ddText(s); }); }

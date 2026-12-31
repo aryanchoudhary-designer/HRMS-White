@@ -58,3 +58,6 @@
 .pdx .pdx-ls li{flex-basis:44px;font-size:13px}
 /* parts with no amount: named, but with no colour, as they have no slice */
 .pdx-ring li.z :is(span,b){font-weight:500;color:#6d6d6d}.pdx-ring li.z i{visibility:hidden}
+/* the period menus keep one width whatever is chosen */
+.pdx-pick.pdx-pick{width:132px;flex:none;justify-content:space-between}.pdx-top .pdx-pick.pdx-pick{width:140px}
+@media(max-width:1300px){.pdx .pdx-pick.pdx-pick{width:118px;gap:2px;padding:0 6px 0 8px;font-size:11px}}
