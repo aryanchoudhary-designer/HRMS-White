@@ -291,7 +291,7 @@
   function conds(ov) {
     qa(ov, 'select[name="condition"]').forEach(function (s) {
       var lab = txt(q(s.closest('.hx-field') || s.parentNode, 'label')), ok = /handover/i.test(lab) ? ['New', 'Good'] : /^Condition\s*\*?$/.test(lab) ? ['New', 'Good', 'Fair'] : null; if (!ok) return;
-      var edit = /^Edit\b/.test(txt(q(ov, '.hx-dh h2,.hx-dh h3,.hx-drawer-h h2,.hx-drawer-h h3,h2,h3'))), cur = s.value, ch = false;
+      if (/handover/i.test(lab) && s.options.length && ![].some.call(s.options, function (o) { return o.value === 'Good'; })) s.add(new Option('Good', 'Good')); var edit = /^Edit\b/.test(txt(q(ov, '.hx-dh h2,.hx-dh h3,.hx-drawer-h h2,.hx-drawer-h h3,h2,h3'))), cur = s.value, ch = false;
       [].slice.call(s.options).forEach(function (o) { if (!o.value || ok.indexOf(o.value) >= 0) return; if (edit && o.value === cur && s.dataset.uxKeep !== '0') { s.dataset.uxKeep = '1'; return; } o.remove(); ch = true; });
       if (ok.indexOf(s.value) < 0 && !s.dataset.uxKeep) { s.value = ok.indexOf('Good') >= 0 ? 'Good' : ok[0]; ch = true; }
       if (ch) K.enhance(ov);

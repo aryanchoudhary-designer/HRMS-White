@@ -6286,7 +6286,10 @@ var UPGRADE = [
   `create unique index if not exists positions_department_sub_name_uidx on positions (department_id, coalesce(sub_department_id, '00000000-0000-0000-0000-000000000000'::uuid), name)`,
   `drop index if exists positions_department_name_uidx`,
   `alter table employee_salaries drop constraint if exists employee_salaries_currency_check`,
-  `alter table employee_salaries add constraint employee_salaries_currency_check check (currency in ('USD', 'LRD'))`,
+  /* the second currency is INR; a salary that was kept in Liberian dollars keeps its worth */
+  `alter table employee_salaries add column if not exists allowances jsonb not null default '[]'::jsonb`,
+  `update employee_salaries set basic_salary = round(basic_salary * 92.9 / 185.5, 2), transport_allowance = round(transport_allowance * 92.9 / 185.5, 2), allowances = coalesce((select jsonb_agg(case when a ? 'amount' then a || jsonb_build_object('amount', round((a->>'amount')::numeric * 92.9 / 185.5, 2)) else a end) from jsonb_array_elements(allowances) a), '[]'::jsonb), currency = 'INR' where currency = 'LRD'`,
+  `alter table employee_salaries add constraint employee_salaries_currency_check check (currency in ('USD', 'INR'))`,
   `alter table employee_payrolls add column if not exists currency text default 'USD'`,
   `alter table employee_salaries add column if not exists allowances jsonb not null default '[]'::jsonb`,
   `alter table employee_payrolls add column if not exists allowance numeric(14, 2) default 0`
@@ -6299,8 +6302,30 @@ var WORK = [
   ["Stores", /store|warehouse|yard/i],
   ["Administration", /officer|manager|^hr |account|receptionist|office assistant|banking|sales agent|time keep|supervisor.*port/i]
 ];
+/* once per database: the rate and what was paid in Liberian dollars are now in rupees. Cash of a US dollar salary is the part below 5 or 10 dollars, rounded to 10 as before */
+async function toRupees(pg) {
+  const mark = "__hrms_inr_v1", R = 92.9;
+  if ((await pg.query("select 1 from information_schema.tables where table_name = $1", [mark])).rows.length) return;
+  const PAY = "basic_salary transport_allowance allowance gross_salary hourly_rate overtime_pay_per_hour overtime_pay miscellaneous_earning leave_encashment_earning gross_earnings absent_deduction unpaid_leave_deduction shortage_deduction taxable_earnings income_tax nss_deduction union_due_deduction total_deduction net_earning salary_advance loan_emi miscellaneous_deduction total_other_deductions medical_fee net_payable net_payable_lrd".split(" ");
+  await pg.exec("begin");
+  try {
+    await pg.exec("set local session_replication_role = replica");
+    await pg.exec(`update employee_payrolls set ${PAY.map((c) => `${c} = round(${c} * ${R} / coalesce(lrd_per_usd, 185.5), 2)`).join(", ")}, currency = 'INR' where currency = 'LRD'`);
+    for (const t of ["employee_payrolls", "casual_employee_payrolls"]) {
+      await pg.exec(`update ${t} set net_payable_lrd = round(net_payable_lrd * ${R} / lrd_per_usd / 10) * 10 where lrd_per_usd > 0 and net_payable_lrd <> 0${t === "employee_payrolls" ? " and coalesce(currency, 'USD') <> 'INR'" : ""}`);
+      await pg.exec(`update ${t} set lrd_per_usd = ${R} where lrd_per_usd is not null`);
+    }
+    for (const t of ["company_payroll_exchange_rates", "casual_payroll_exchange_rates"]) await pg.exec(`update ${t} set lrd_per_usd = ${R}`);
+    await pg.exec(`create table if not exists "${mark}" (at timestamptz default now())`);
+    await pg.exec("commit");
+  } catch (err2) {
+    await pg.exec("rollback");
+    console.error("[currency]", err2);
+  }
+}
 async function upgrade(pg) {
   for (const q of UPGRADE) await pg.exec(q);
+  await toRupees(pg);
   const mark = "__hrms_subdepartments_v1";
   if ((await pg.query("select 1 from information_schema.tables where table_name = $1", [mark])).rows.length) return;
   const { rows } = await pg.query("select p.id, p.name, p.department_id as d from positions p join departments d on d.id = p.department_id where p.sub_department_id is null and d.workspace = 'company' and d.created_at < '2026-12-24T11:00:00Z'");
@@ -6422,6 +6447,7 @@ var ready = (async () => {
   if (!done.rows.length) await fill(pg, dataFile());
   await fillExtra(pg, "hrms-extra.json");
   await fillExtra(pg, "hrms-extra2.json");
+  await fillExtra(pg, "hrms-extra3.json");
   await upgrade(pg);
   await upgrade2(pg);
   /* a company made in the chart before categories were copied gets the usual employee categories */

@@ -103,7 +103,7 @@
   }
   function jobHtml(j) {
     j = j || {};
-    return '<p class="hx-sub ux-sub">Last company</p>' + G() + field('Company name', inp('j_company', j.company)) + field('Designation', inp('j_role', j.role)) + '</div>' + G() + field('From', inp('j_from', j.from, 'date')) + field('To', inp('j_to', j.to, 'date')) + '</div>' + G() + K.payField('Last drawn salary', 'j_salary', j.salary, (K.UI.candEditing || {}).salCur) + field('Location', inp('j_loc', j.loc)) + '</div>' + field('Responsibilities', K.ta('j_duties', j.duties)) + field('Reason for leaving', inp('j_reason', j.reason));
+    return '<p class="hx-sub ux-sub">Last company</p>' + G() + field('Company name', inp('j_company', j.company)) + field('Designation', inp('j_role', j.role)) + '</div>' + G() + field('From', inp('j_from', j.from, 'date')) + field('To', inp('j_to', j.to, 'date')) + '</div>' + G() + window.HXCC.field('j_cur', j.cur || window.HXCUR.cur(K.UI.candEditing)) + window.HXCC.pay('Last drawn salary', 'j_salary', j.salary, 'j_cur', j.cur || window.HXCUR.cur(K.UI.candEditing)) + '</div>' + '<div style="grid-column:1/-1">' + field('Location', inp('j_loc', j.loc)) + '</div>' + field('Responsibilities', K.ta('j_duties', j.duties)) + field('Reason for leaving', inp('j_reason', j.reason));
   }
   function candSteps(ov) {
     var b = q(ov, '.hx-drawer-b'); if (!b || b.dataset.ux || !q(ov, '[data-act="csNext"]')) return; b.dataset.ux = '1';
@@ -120,6 +120,8 @@
     var ed = q(o, '.ux-edst'), cv = q(o, '.rec-st[data-st="1"]'); if (CX.n === 1) { qa(o, '.rec-st').forEach(function (d) { d.hidden = true; }); ed.hidden = false; } else { ed.hidden = true; }
     var bk = q(o, '[data-act="csBack"]'), nx = q(o, '[data-act="csNext"]'); if (CX.n === 1 && bk) { bk.textContent = 'Back'; nx.textContent = 'Next'; }
     if (CX.n === 2 && cv) cv.hidden = false;
+    /* the last drawn salary, with its currency, is the current salary until another one is typed */
+    if (CX.n === 3) { var ls = q(o, '[name="j_salary"]'), cs = q(o, '[name="curSal"]'), lc = q(o, '[name="j_cur"]'), cc = q(o, '[name="curCur"]'); if (ls && cs && cc && ls.value && (!cs.value || cs.dataset.auto === cs.value)) { cs.value = cs.dataset.auto = ls.value; cc.value = lc.value; cc.dispatchEvent(new Event('change', { bubbles: true })); K.enhance(o); } }
     q(o, '.hx-drawer-b').scrollTop = 0;
   }
   function visible(o) { var v = qa(o, '.rec-st').find(function (d) { return !d.hidden; }); return v ? +v.dataset.st : -1; }
@@ -145,7 +147,7 @@
     LEVELS.forEach(function (l) { var x = {}; ['inst', 'board', 'stream', 'year', 'score', 'mode'].forEach(function (k) { x[k] = f['e_' + l[0] + '_' + k] || ''; }); if (any(x)) e[l[0]] = x; });
     if ((f.e_cert || '').trim()) e.cert = f.e_cert.trim();
     ['company', 'role', 'from', 'to', 'salary', 'loc', 'duties', 'reason'].forEach(function (k) { j[k] = f['j_' + k] || ''; });
-    return { edu: e, job: any(j) ? j : null };
+    var job = any(j) ? j : null; if (job) job.cur = f.j_cur || 'USD'; return { edu: e, job: job };
   }
   var save0 = A.candSave;
   A.candSave = function () {
@@ -163,7 +165,7 @@
     var kv = h.closest('.rec-th').nextElementSibling; if (!kv) return;
     var e = c.edu || {}, rows = LEVELS.filter(function (l) { return e[l[0]]; }).map(function (l) { var x = e[l[0]]; return '<div><span>' + l[1] + '</span><b>' + esc([x.inst, x.board, x.stream, x.year, x.score].filter(Boolean).join(' · ') || '-') + '</b></div>'; });
     if (e.cert) rows.push('<div><span>Certifications</span><b>' + esc(e.cert) + '</b></div>');
-    var j = c.lastJob, jr = j ? [['Last company', j.company], ['Designation', j.role], ['Period', [j.from && K.fmt(j.from), j.to && K.fmt(j.to)].filter(Boolean).join(' to ')], ['Last drawn salary', j.salary ? K.money(j.salary, window.HXCUR.cand(c)) : ''], ['Location', j.loc], ['Reason for leaving', j.reason]].filter(function (x) { return x[1]; }) : [];
+    var j = c.lastJob, jr = j ? [['Last company', j.company], ['Designation', j.role], ['Period', [j.from && K.fmt(j.from), j.to && K.fmt(j.to)].filter(Boolean).join(' to ')], ['Last drawn salary', j.salary ? K.money(j.salary, j.cur || window.HXCUR.cur(c)) : ''], ['Location', j.loc], ['Reason for leaving', j.reason]].filter(function (x) { return x[1]; }) : [];
     if (!rows.length && !jr.length) return;
     kv.insertAdjacentHTML('afterend', '<div class="ux-cedu">' + (rows.length ? '<p class="hx-sub">Education</p><div class="hx-kv">' + rows.join('') + '</div>' : '') + (jr.length ? '<p class="hx-sub">Last company</p><div class="hx-kv">' + jr.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div>' : '') + '</div>');
   }
@@ -249,7 +251,7 @@
   new MutationObserver(function (l) { l.forEach(function (x) { [].forEach.call(x.addedNodes, function (n) { if (n.classList && n.classList.contains('hx-menu') && LASTA != null) n.dataset.uxA = LASTA; }); }); fitMenus(); }).observe(document.body, { childList: true });
 
   /* ---------- 6d. Decision and offer as a kanban, in the same style as Onboarding; the left menu stays as it is ---------- */
-  var OSTG = [['ready', 'Ready to send'], ['appr', 'Approval'], ['offer', 'Offer'], ['sel', 'Offer Accepted'], ['stop', 'Not Hired']], OFC = {};
+  var OSTG = [['ready', 'Ready to send'], ['appr', 'Approval'], ['sel', 'Offer Accepted'], ['stop', 'Not Hired']], OFC = {};
   var APN = { 'HR review': 'HR approval', 'Technical panel': 'Technical approval', 'Final management': 'Management approval' };
   function shortN(n) { return String(n || '').replace(/\s*\(.*$/, ''); }
   function ini(n) { return esc(String(n || '').split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()); }
@@ -257,7 +259,7 @@
   function stageOf(c) {
     var D = K.DB, o = (D.offers || []).find(function (x) { return x.cand === c.id; }), mine = D.interviews.filter(function (i) { return i.cand === c.id && i.status !== 'Cancelled'; });
     var done = mine.filter(function (i) { return i.status === 'Completed'; }), fb = done.some(function (i) { return (i.feedback || []).length; }), op = mine.some(function (i) { return /cheduled/.test(i.status); });
-    if (!fb && c.status !== 'Selected') return null;
+    if (!fb && !c.intSkip && c.status !== 'Selected') return null;
     var cs = (D.cases || []).find(function (x) { return x.cand === c.id; }), ch = o ? o.chain || [] : [], anyA = ch.some(function (x) { return x.done; }), allA = !!ch.length && ch.every(function (x) { return x.done; }), acc = !!(o && o.status === 'Accepted');
     var join = !!(cs && cs.stage === 'Joined' && !cs.exception), seld = c.status === 'Selected', stop = ['Rejected', 'Backed off'].indexOf(c.status) >= 0;
     var p = join ? 6 : seld ? 5 : allA && acc ? 4 : allA ? 3 : anyA || c.intDone ? 2 : mine.length || c.status !== 'New' ? 1 : 0;
@@ -265,6 +267,7 @@
     if (p >= 5) return { k: 'sel', o: o, cs: cs, now: cs ? (cs.exception ? 'Onboarding stopped: ' + cs.exception : 'Onboarding: ' + cs.stage) : 'Offer Accepted' };
     if (o && o.apWait) { var ad = ch.filter(function (x) { return x.done; }).length; return { k: 'ready', o: o, cs: cs, now: allA ? 'All approved, submit to move on' : ad ? ad + ' of ' + ch.length + ' approved' : 'Interviews done, send for approval' }; }
     if (p >= 3) return { k: 'offer', o: o, cs: cs, now: p === 4 ? 'Candidate accepted, move to Offer Accepted' : !o.status ? 'Approved, offer not issued yet' : o.status === 'Declined' ? 'The candidate declined the offer' : 'Offer ' + o.status.toLowerCase() };
+    if (p === 2 && c.intSkip && !anyA) return { k: 'ready', o: o, cs: cs, now: 'Interview skipped, send for approval' };
     if (p === 2) { var n = ch.find(function (x) { return !x.done; }) || { step: 'HR review', by: 'Sanya Patel (HR)' }; return { k: 'appr', o: o, cs: cs, now: (APN[n.step] || n.step) + ' · ' + shortN(n.by) }; }
     if (p === 1 && !op && done.length) return { k: 'ready', o: o, cs: cs, now: 'Interviews done, send for approval' };
     return null;
@@ -279,7 +282,7 @@
     var prog = x.k === 'appr' ? [dn / 3, dn + '/3 approved'] : x.k === 'offer' ? [o && o.status === 'Accepted' ? 1 : o && o.status ? .66 : .33, o && o.status ? o.status : 'To issue'] : x.k === 'sel' ? [1, 'Done'] : x.k === 'stop' ? [0, c.status] : dn ? [dn / 3, dn + '/3 approved'] : [0, 'To send'];
     return '<div class="hx-kcard ux-ocard" data-act="offerOpen" data-id="' + c.id + '"><div class="hx-kcard-top"><span class="hx-kdate">' + esc(when ? K.fmt(when) : '') + '</span>' + (n ? '<span class="hx-kt gray">★ ' + (r / n).toFixed(1) + '</span>' : '') + '</div>' +
       '<div class="hx-kwho"><span class="hx-kav">' + ini(K.cname(c)) + '</span><span><span class="hx-kname">' + esc(K.cname(c)) + '</span><span class="hx-krole">' + esc(v.position || v.name || 'Unlinked') + '</span></span></div>' +
-      '<div class="hx-ktags"><span class="hx-kt gray">' + esc(v.dept || c.id) + '</span>' + (o && o.salary ? '<span class="hx-kt blue">' + esc(K.money(o.salary, window.HXCUR.offer(c))) + '</span>' : (v.site ? '<span class="hx-kt blue">' + esc(String(v.site).split(' ')[0]) + '</span>' : '')) + '<span class="hx-kt ' + tone + '" title="' + esc(x.now) + '">' + esc(x.now) + '</span></div>' +
+      '<div class="hx-ktags"><span class="hx-kt gray">' + esc(v.dept || c.id) + '</span>' + (o && o.salary ? '<span class="hx-kt blue">' + esc(K.money(o.salary, window.HXCUR.offer(c))) + '</span>' : (v.site ? '<span class="hx-kt blue">' + esc(String(v.site).split(' ')[0]) + '</span>' : '')) + '<span class="hx-kt ' + tone + '" title="' + esc(x.now) + '">' + esc(x.now) + '</span>' + (c.mgmt ? '<span class="hx-kt gray">Selected by management</span>' : c.intSkip && !/skipped/.test(x.now) ? '<span class="hx-kt gray">Interview skipped</span>' : '') + '</div>' +
       '<div class="ux-kf"><span class="ux-kf-o"><span class="hx-kav sm">' + ini(ownS) + '</span><span><small>Owner</small><b>' + esc(ownS) + '</b></span></span><span class="ux-kf-p">' + ring(prog[0]) + '<span>' + esc(prog[1]) + '</span></span><button type="button" class="ux-kf-m" data-act="offerMenu" data-id="' + c.id + '" aria-label="Actions"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div></div>';
   }
   var OFQ = {}, OFO = {};
@@ -298,7 +301,7 @@
       var x = stageOf(c); if (!x) return;
       /* the same rule as fixBoard in hx-appr.js, already here, so that the search of a column looks at the cards it shows */
       var o = x.o, all = !!(o && (o.chain || []).length && o.chain.every(function (y) { return y.done; }));
-      if (x.k === 'appr' && !all) x.k = 'ready'; else if (x.k === 'offer' && all && !(o.inOffer || o.status || o.issued)) { x.k = 'appr'; x.now = 'All approved, move to Offer'; }
+      if (x.k === 'appr' && !all) x.k = 'ready'; else if (x.k === 'offer') { /* no Offer column: the offer is filled in when the card moves to Offer Accepted */ x.k = 'appr'; if (all && !o.status) x.now = c.mgmt ? 'Waiting for the candidate' : 'All approved, move to Offer Accepted'; }
       cols[x.k].push([c, x]);
     });
     var IS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
@@ -337,6 +340,57 @@
     K.save();
   }
   try { seedOffers(); } catch (err) { console.error('[Recruitment UX] sample offers', err); }
+  /* five sample vacancies for every company of the organization chart, once per browser; departments and sub-departments are the company's own */
+  var VJOB = {
+    'Accounts Payable': ['Accounts Payable Officer', 'Checks supplier bills, prepares payments and keeps the ledger up to date. Needs 2+ years in accounts and good Excel skills.', 750, 'Executive'],
+    'Accounts Receivable': ['Accounts Receivable Officer', 'Raises customer invoices, follows up on payments and reconciles accounts every month. Needs 2+ years in billing or collections.', 750, 'Executive'],
+    'Audit': ['Internal Auditor', 'Reviews records, stock and payments, and reports gaps to management. Needs an accounts degree and 4+ years in audit.', 1200, 'Manager'],
+    'Administration': ['Admin Officer', 'Handles files, office supplies, visitors and daily coordination for the department. Needs clear English and basic computer skills.', 600, 'Executive'],
+    'Employee Relations': ['Employee Relations Officer', 'Handles staff queries, grievances and disciplinary records. Needs 3+ years in HR and knowledge of labour rules.', 850, 'Executive'],
+    'Recruitment': ['Recruitment Officer', 'Sources candidates, arranges interviews and follows up until joining. Needs 2+ years in hiring.', 800, 'Executive'],
+    'Training': ['Training Coordinator', 'Plans staff training, keeps attendance and measures results. Needs 3+ years in training or HR.', 850, 'Executive'],
+    'Electrical': ['Electrician', 'Installs and repairs panels, motors and wiring in the plant. Needs a trade certificate and 3+ years in a factory.', 700, 'Executive'],
+    'Mechanical': ['Mechanical Fitter', 'Repairs pumps, gearboxes and conveyors, and supports shutdown jobs. Needs 3+ years in plant maintenance.', 700, 'Executive'],
+    'Spare Parts': ['Spare Parts Keeper', 'Receives, labels and issues spare parts, and raises requests before stock runs out. Needs store experience.', 550, 'Executive'],
+    'Machine Operation': ['Machine Operator', 'Runs the machine on shift, checks output quality and records production. Needs 2+ years on similar machines.', 520, 'Executive'],
+    'Material Handling': ['Forklift Operator', 'Moves raw material and finished goods safely between stores and production. Needs a valid forklift licence.', 480, 'Executive'],
+    'Packing': ['Packing Supervisor', 'Leads the packing team, checks labels and weight, and meets the dispatch plan. Needs 3+ years in packing.', 600, 'Executive'],
+    'Dispatch': ['Dispatch Officer', 'Plans loading, prepares delivery notes and tracks trucks until delivery. Needs 2+ years in dispatch.', 600, 'Executive'],
+    'Inventory Control': ['Inventory Controller', 'Keeps stock records correct, runs cycle counts and explains differences. Needs 3+ years in inventory.', 800, 'Executive'],
+    'Receiving': ['Receiving Clerk', 'Checks incoming goods against the order and records them the same day. Needs attention to detail.', 480, 'Executive'],
+    'Transport': ['Truck Driver', 'Delivers goods on time, keeps the vehicle clean and completes the trip log. Needs a valid heavy vehicle licence.', 500, 'Executive'],
+    'Fleet Operations': ['Fleet Supervisor', 'Plans trips, fuel and servicing for all vehicles and manages drivers. Needs 4+ years in fleet work.', 950, 'Manager'],
+    'Operations': ['Operations Supervisor', 'Runs the daily shift, assigns work and reports output and problems. Needs 4+ years leading a team.', 900, 'Manager'],
+    'Quality Check': ['Quality Inspector', 'Checks samples on every shift, records results and stops wrong output. Needs 2+ years in quality.', 650, 'Executive'],
+    'Inspection': ['Quality Inspection Engineer', 'Inspects material and finished goods against the standard and signs test reports. Needs an engineering diploma.', 1000, 'Executive'],
+    'Planning': ['Production Planner', 'Prepares the weekly plan and matches it with material and orders. Needs 3+ years in planning.', 1050, 'Manager'],
+    'Preventive Maintenance': ['Maintenance Planner', 'Plans regular servicing, keeps the history of each machine and reduces breakdowns. Needs 4+ years in maintenance.', 950, 'Manager'],
+    'Maintenance': ['Maintenance Technician', 'Finds and fixes machine faults on shift and records every job. Needs 3+ years in plant maintenance.', 650, 'Executive'],
+    'Repairs': ['Repair Technician', 'Repairs equipment in the workshop and tests it before handing it back. Needs a trade certificate.', 600, 'Executive'],
+    'Housekeeping': ['Housekeeping Supervisor', 'Keeps the site clean and safe and manages the cleaning team and supplies. Needs 2+ years as a supervisor.', 450, 'Executive'],
+    'Cleaning': ['Cleaner', 'Cleans work areas, washrooms and offices as per the daily list. No experience needed, training is given.', 300, 'Executive'],
+    'Stores': ['Store Keeper', 'Issues and receives items, updates stock and keeps the store in order. Needs 2+ years in a store.', 550, 'Executive'],
+    'Gate Control': ['Gate Security Officer', 'Checks people, vehicles and passes at the gate and keeps the register. Needs security experience.', 420, 'Executive'],
+    'Patrol': ['Patrol Officer', 'Patrols the site, reports incidents and supports emergencies. Needs to be ready for night shifts.', 400, 'Executive']
+  };
+  function seedVacs() {
+    var D = K.DB, T = window.HXTREE; if (!D || D.uxVacSeed || !T || !T.ready) return;
+    var t0 = K.today(), n = 0, U = K.M.users, add = []; function day(x) { var d = new Date(t0); d.setDate(d.getDate() + x); return K.iso(d); }
+    T.ctys().forEach(function (cty) {
+      T.cos(cty).forEach(function (co, ci) {
+        var by = [], all = [], names = {}, i = 0;
+        T.sites(co).forEach(function (si) { T.depts(co, si).forEach(function (de) { by.push(T.subs(co, si, de).map(function (su) { return [si, de, su]; })); }); });
+        /* one from each department first, then a second one from each, so that the five are spread over the company */
+        for (var r = 0; r < 12; r++) by.forEach(function (l, k) { var x = l[(k + ci + r) % l.length]; if (l.length > r && x) all.push(x); });
+        function take(same) { all.forEach(function (x) { var j = VJOB[x[2]] || [x[2] + ' Officer', 'Handles the daily work of ' + x[2] + ' in ' + x[1] + '. Needs 2+ years of similar work.', 600, 'Executive'], nm = j[0]; if (i >= 5 || x.used) return; if (names[nm]) { if (!same) return; nm += ' – ' + x[1]; if (names[nm]) return; }
+          x.used = names[nm] = 1; var inr = cty === 'India', last = 14 + (n * 7) % 42;
+          add.push({ id: K.next('VAC'), name: nm, desc: j[1], openings: 1 + n % 4, company: co, site: x[0], dept: x[1], sub: x[2], position: x[2], grade: j[3], budget: inr ? Math.round(j[2] * 60 / 1000) * 1000 : j[2], budgetCur: inr ? 'INR' : 'USD', owner: U[n % 2], lastDate: day(last), targetJoin: day(last + 30), country: cty, status: 'Open', reminders: [7, 3, 1].map(function (d) { return { days: d, to: 'Owner + HR' }; }), custom: [], attachments: ['JD_' + j[0].replace(/[^A-Za-z]+/g, '_') + '.pdf'], created: day(-(1 + n % 12)) }); i++; n++; }); }
+        take(false); take(true);
+      });
+    });
+    if (!add.length) return; add.forEach(function (v) { D.vacancies.push(v); }); D.uxVacSeed = 1; K.save(); if (K.ROOT && !K.OV && !K.MD) try { K.render(); } catch (e) {}
+  }
+  (function go(k) { var T = window.HXTREE; if (T && T.ready) { try { seedVacs(); } catch (err) { console.error('[Recruitment UX] sample vacancies', err); } } else if (k < 240) setTimeout(function () { go(k + 1); }, 500); })(0);
   var offerList0 = R.offerList;
   R.offerList = function () {
     var first = offerList0.apply(this, arguments);

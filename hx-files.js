@@ -65,10 +65,22 @@
   }
   function pick(inp) {
     function put2(l) { inp.value = l.join(', '); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
-    if (inp.disabled) return; if (!split(inp.value).length) return choose(true, put2);
+    if (inp.disabled) return; if (inp.dataset.chips != null) return choose(true, function (l) { put2(split(inp.value).concat(l)); }); if (!split(inp.value).length) return choose(true, put2);
     var lb = (inp.closest('.hx-field') || document).querySelector('label'); box((lb ? lb.textContent.replace(/^Upload |\*$/g, '').trim().replace(/^./, function (c) { return c.toUpperCase(); }) : '') || 'Documents', { get: function () { return inp.value; }, set: put2 });
   }
-  window.HXFILES = { split: split, put: put, pick: pick, view: view, download: save, choose: choose, manage: function (title, o) { return box(title, { get: o.get, keep: o.keep, set: function (l, what) { o.set(l, what); K.toast('Documents saved'); } }); } };
+  /* a file field that shows its documents inside, one chip each: click a name to see it, the cross takes it out, a click on the field adds more */
+  function chips(root) {
+    [].forEach.call(root.querySelectorAll('.hx-flw > input.hx-filein'), function (inp) {
+      if (inp.dataset.chips != null) return; inp.dataset.chips = ''; var w = inp.parentNode, l = document.createElement('div'); l.className = 'hxf-cs'; w.classList.add('hxf-ch'); w.appendChild(l);
+      function draw() { var n = split(inp.value); l.hidden = !n.length; l.innerHTML = n.map(function (x, i) { return '<span class="hxf-c"><button type="button" data-c="v" data-i="' + i + '" title="View ' + esc(x) + '">' + esc(x) + '</button>' + (inp.disabled ? '' : '<button type="button" data-c="x" data-i="' + i + '" aria-label="Remove ' + esc(x) + '" title="Remove"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>') + '</span>'; }).join(''); }
+      l.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-c]'); if (!b) return; e.preventDefault(); e.stopPropagation(); var n = split(inp.value), i = +b.dataset.i;
+        if (b.dataset.c === 'v') return view(n[i]); n.splice(i, 1); inp.value = n.join(', '); inp.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      inp.addEventListener('change', draw); draw();
+    });
+  }
+  window.HXFILES = { chips: chips, split: split, put: put, pick: pick, view: view, download: save, choose: choose, manage: function (title, o) { return box(title, { get: o.get, keep: o.keep, set: function (l, what) { o.set(l, what); K.toast('Documents saved'); } }); } };
 
   /* file names on the add-on's pages open the file */
   function names(n) { if (!n || n.nodeType !== 1 || n.children.length || /^(INPUT|TEXTAREA|OPTION|BUTTON|A|LABEL)$/.test(n.tagName)) return null; var l = split(n.textContent); return l.length && l.length < 12 && l.every(function (x) { return EXT.test(x) && x.length < 120; }) ? l : null; }

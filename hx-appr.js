@@ -43,10 +43,11 @@
       var ch = ['Approved', 'Non-Applicable'].concat(opt.reject ? ['Rejected'] : []), act = r.fixed ? chip(r.st) : '<div class="hx-sel apx-st ' + ({ Approved: 'ok', Rejected: 'no', 'Non-Applicable': 'na' }[r.st] || '') + '"><select class="hx-select" name="apxs_' + n + '" aria-label="Approval of ' + esc(r.who) + '"' + (done || ok ? '' : ' disabled') + '>' + K.opts(done ? ch.concat(['Pending']) : ch, done ? r.st : '', done ? null : 'Pending') + '</select></div>';
       return '<div class="ux2-ap apx-c' + (r.st === 'Approved' ? ' ok' : r.st === 'Rejected' ? ' no' : '') + (wait ? ' lock' : '') + '" data-n="' + n + '">' +
         '<div class="ux2-ap-h"><span class="ux2-ap-k">' + (n + 1) + '</span><em>' + ini(r.who) + '</em><span><b>' + esc(r.who) + '</b><small>' + esc(wait || r.role) + '</small></span>' + act + '</div>' +
-        (r.fixed ? '' : '<div class="ux2-ap-g">' + K.field(r.st === 'Rejected' ? 'Rejection date' : r.st === 'Non-Applicable' ? 'Marked on' : 'Approval date', K.inp('apxd_' + n, done ? r.d : '', 'date', 'max="' + day + '"' + (done ? '' : ' disabled')), done) +
-        K.field(r.st === 'Rejected' ? 'Reason' : 'Remarks', K.inp('apxr_' + n, r.rm), r.st === 'Rejected') + '</div>') + '</div>';
+        (r.fixed ? '' : '<div class="ux2-ap-g"><div class="ux2-ap-rm">' + K.field(r.st === 'Rejected' ? 'Rejection date' : r.st === 'Non-Applicable' ? 'Marked on' : 'Approval date', K.inp('apxd_' + n, done ? r.d : '', 'date', 'max="' + day + '"' + (done ? '' : ' disabled')), done) + '</div>' +
+        '<div class="ux2-ap-rm">' + K.field('Document', K.fileInp('apxf_' + n, r.fl).replace(' readonly', ' readonly' + (done || ok ? '' : ' disabled'))) + '</div>' +
+        '<div class="ux2-ap-rm">' + K.field(r.st === 'Rejected' ? 'Reason' : 'Remarks', K.inp('apxr_' + n, r.rm), r.st === 'Rejected') + '</div></div>') + '</div>';
     }
-    function draw() { var y = box.scrollTop; box.innerHTML = R.map(card).join(''); K.enhance(box.closest('.hx-modal') || box); qa(box, '.apx-st').forEach(function (w) { var s = q(w, 'select'), b = q(w, '.hx-dd'); if (b) { b.disabled = s.disabled; b.setAttribute('aria-label', s.getAttribute('aria-label')); } }); box.scrollTop = y; opt.change(); }
+    function draw() { var y = box.scrollTop; box.innerHTML = R.map(card).join(''); if (window.HXFILES && window.HXFILES.chips) window.HXFILES.chips(box); K.enhance(box.closest('.hx-modal') || box); qa(box, '.apx-st').forEach(function (w) { var s = q(w, 'select'), b = q(w, '.hx-dd'); if (b) { b.disabled = s.disabled; b.setAttribute('aria-label', s.getAttribute('aria-label')); } }); box.scrollTop = y; opt.change(); }
     function pick(n, st) {
       var r = R[n], k = { Approved: 'ok', 'Non-Applicable': 'na', Rejected: 'no' }[st] || 'chg'; if (st === r.st) return;
       r.st = st; r.d = k === 'chg' ? '' : r.d || (r.o.st === r.st && r.o.d) || day;
@@ -54,11 +55,11 @@
       if (opt.save) opt.save(k, r);
       draw();
     }
-    function typed(e) { var p = /^apxs_(\d+)$/.exec(e.target.name || ''); if (p) { if (e.type === 'change' && e.target.value) pick(+p[1], e.target.value); return; } var x = /^apx([dr])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][x[1] === 'd' ? 'd' : 'rm'] = e.target.value; if (e.type === 'change' && opt.save) opt.save('edit', R[+x[2]]); opt.change(); }
+    function typed(e) { var p = /^apxs_(\d+)$/.exec(e.target.name || ''); if (p) { if (e.type === 'change' && e.target.value) pick(+p[1], e.target.value); return; } var x = /^apx([drf])_(\d+)$/.exec(e.target.name || ''); if (!x) return; R[+x[2]][{ d: 'd', r: 'rm', f: 'fl' }[x[1]]] = e.target.value; if (e.type === 'change' && opt.save) opt.save('edit', R[+x[2]]); opt.change(); }
     box.addEventListener('input', typed); box.addEventListener('change', typed);
     return {
       draw: draw,
-      dirty: function () { return R.some(function (r) { return r.st !== r.o.st || r.rm.trim() !== r.o.rm.trim() || (r.st !== 'Pending' && r.d !== r.o.d); }); },
+      dirty: function () { return R.some(function (r) { return r.st !== r.o.st || r.rm.trim() !== r.o.rm.trim() || (r.fl || '') !== (r.o.fl || '') || (r.st !== 'Pending' && r.d !== r.o.d); }); },
       error: function () {
         var err = '';
         R.forEach(function (r, n) {
@@ -78,15 +79,15 @@
     var day = today(), n0 = 0;
     R.forEach(function (r, n) {
       var y = o.chain[n]; if (!y || r.fixed || (skip && skip(r))) return;
-      if (r.st === r.o.st && r.rm.trim() === r.o.rm.trim() && r.d === r.o.d) return;
+      if ((r.fl || '') !== (r.o.fl || '')) y.file = r.fl; else if (r.st === r.o.st && r.rm.trim() === r.o.rm.trim() && r.d === r.o.d) return;
       y.done = passed(r.st); y.status = r.st; y.at = r.st === 'Pending' ? '' : r.d; y.comment = r.rm.trim(); y.setBy = me(); n0++;
       (o.apHist = o.apHist || []).push({ at: new Date().toISOString(), by: me(), text: (y.step || 'Approval') + ': ' + r.st + (y.comment ? ' (' + y.comment + ')' : '') });
       if (r.st !== r.o.st) (c.history = c.history || []).push({ date: r.d || day, text: (y.step || 'Approval') + (r.st === 'Pending' ? ' approval undone' : ' ' + r.st.toLowerCase()) + (r.st === 'Rejected' && y.comment ? ': ' + y.comment : '') });
-      if (skip) r.o = { st: r.st, d: r.d, rm: r.rm };
+      if (skip) r.o = { st: r.st, d: r.d, rm: r.rm, fl: r.fl };
     });
     return n0;
   }
-  function rowsOf(o) { return o.chain.map(function (y) { var st = stOf(y), d = st !== 'Pending' ? String(y.at || '').slice(0, 10) : ''; return { who: short(y.by), role: role(y), o: { st: st, d: d, rm: y.comment || '' }, st: st, d: d, rm: y.comment || '' }; }); }
+  function rowsOf(o) { return o.chain.map(function (y) { var st = stOf(y), d = st !== 'Pending' ? String(y.at || '').slice(0, 10) : ''; return { who: short(y.by), role: role(y), o: { st: st, d: d, rm: y.comment || '', fl: y.file || '' }, st: st, d: d, rm: y.comment || '', fl: y.file || '' }; }); }
 
   /* ---------- 1. Send for approval and the Approval checklist (drawn by hx-rec.js, turned into the form here) ---------- */
   function build(md) {
@@ -98,12 +99,12 @@
       var td = qa(r, 'td'), s = q(td[2], 'select'), st = s ? s.value : txt(td[2]), y = ch[n] || {}, rmIn = q(td[4], 'input');
       st = passed(st) || st === 'Rejected' ? st : 'Pending';
       var rm = rmIn ? rmIn.value : (txt(td[4]) === '-' ? '' : txt(td[4])), d = st !== 'Pending' ? String(y.at || '').slice(0, 10) : '';
-      return { who: txt(td[0]), role: txt(td[1]), o: { st: st, d: d, rm: rm }, st: st, d: d, rm: rm };
+      return { who: txt(td[0]), role: txt(td[1]), o: { st: st, d: d, rm: rm, fl: y.file || '' }, st: st, d: d, rm: rm, fl: y.file || '' };
     });
     if (!R.length) return;
     var sum = q(m, '#ap-sum'); if (sum) sum.remove();
     var help = qa(m, 'p.hx-help')[0];
-    if (help) help.textContent = send ? 'They approve one after another, and each approval is saved right away. When all of them have approved, Submit moves the candidate to Approval.' : 'They approve one after another, and each approval is saved right away. Press Submit to save a change or a rejection.';
+    if (help && send) help.remove(); else if (help) help.textContent = 'They approve one after another, and each approval is saved right away. Press Submit to save a change or a rejection.';
     var box = document.createElement('div'); box.className = 'ux2-apl apx-l';
     var tw = q(m, '.ap-tw'); tw.after(box); tw.hidden = true;
     var all = function () { return R.every(function (r) { return passed(r.st); }); };
@@ -130,7 +131,7 @@
       var res = ok0 && ok0.apply(this, arguments); if (res === false) return res;
       var o = cid && offOf(cid), c = cid && K.cand(cid), fix = false;
       if (o && c) {
-        if (track) R.forEach(function (r, n) { var y = o.chain[n]; if (y && r.st !== 'Pending' && y.at !== r.d) { y.at = r.d; fix = true; } });
+        if (track) R.forEach(function (r, n) { var y = o.chain[n]; if (y && r.st !== 'Pending' && y.at !== r.d) { y.at = r.d; fix = true; } if (y && (y.file || '') !== (r.fl || '')) { y.file = r.fl; fix = true; } });
         else fix = apply(o, c, R) > 0;
       }
       if (fix) { K.save(); setTimeout(function () { K.render(); }, 0); }
@@ -156,7 +157,7 @@
     var o = mkOff(c), pend = o.chain.filter(function (y) { return !y.done; }).length;
     if (pend) return K.toast(pend + (pend === 1 ? ' approval is' : ' approvals are') + ' still pending. Finish them in the approval checklist first.', true);
     var sal = o.salary || c.offSal || c.expSal || '';
-    var body = '<div class="hx-grid2">' + K.payField('Salary offered', 'apxSal', sal, window.HXCUR.offer(c), true, 'min="1"') + K.curField('apxCur', window.HXCUR.offer(c)) + '</div>' + K.field('Offer issued date', K.inp('apxIss', o.issued, 'date', 'max="' + today() + '"')) +
+    var body = '<div class="hx-grid2">' + K.curField('apxCur', window.HXCUR.offer(c)) + K.payField('Salary offered', 'apxSal', sal, window.HXCUR.offer(c), true, 'min="1"') + '</div>' + K.field('Offer issued date', K.inp('apxIss', o.issued, 'date', 'max="' + today() + '"')) +
       K.field('Signed approval', K.fileInp ? K.fileInp('apxFile', o.approvalFile) : K.inp('apxFile', o.approvalFile)) + K.field('Negotiation notes', K.ta('apxNotes', o.notes));
     form('Move to Offer', c, 'Offer', 'All approvers have approved. Fill in the offer. The candidate\'s answer is recorded when you move them to Offer Accepted.', body,
       function (md) {
@@ -175,7 +176,7 @@
   function toSelected(c) {
     var o = mkOff(c);
     if (o.chain.some(function (y) { return !y.done; })) return K.toast('Approvals are still pending', true);
-    var body = '<div class="hx-grid2">' + K.field('Offer status', K.sel('apxSt', ['Issued', 'Negotiating', 'Accepted', 'Declined'], o.status || '', 'Not issued'), true) + K.payField('Salary offered', 'apxSal', o.salary || c.offSal || '', window.HXCUR.offer(c), true, 'min="1"') + '</div>' + K.curField('apxCur', window.HXCUR.offer(c)) +
+    var body = K.field('Offer status', K.sel('apxSt', ['Issued', 'Negotiating', 'Accepted', 'Declined'], o.status || '', 'Not issued'), true) + '<div class="hx-grid2">' + K.curField('apxCur', window.HXCUR.offer(c)) + K.payField('Salary offered', 'apxSal', o.salary || c.offSal || '', window.HXCUR.offer(c), true, 'min="1"') + '</div>' +
       '<div class="hx-grid2">' + K.field('Offer issued date', K.inp('apxIss', o.issued || '', 'date', 'max="' + today() + '"'), true) + K.field('Offer accepted date', K.inp('apxAcc', o.accepted || today(), 'date', 'max="' + today() + '"'), true) + '</div>' + K.field('Notes', K.ta('apxNotes', o.notes));
     form('Move to Offer Accepted', c, 'Offer Accepted', 'Set the offer status to Accepted. Onboarding starts after this.', body,
       function (md) {
@@ -213,7 +214,7 @@
 
   /* a card dropped on Offer, Selected or Stop opens the form above; Send for approval stays with hx-rec.js */
   var SK = { 'Send for approval': 'ready', 'Ready to send': 'ready', 'Approval': 'appr', 'Offer': 'offer', 'Selected': 'sel', 'Offer Accepted': 'sel', 'Not Hired': 'stop' };
-  var MOVES = { ready: ['appr', 'stop'], appr: ['offer', 'stop'], offer: ['sel', 'stop'], sel: [], stop: [] };
+  var MOVES = { ready: ['appr', 'stop'], appr: ['sel', 'stop'], offer: ['sel', 'stop'], sel: [], stop: [] };
   document.addEventListener('drop', function (e) {
     var kb = e.target.closest && e.target.closest('.ux-okb'); if (!kb) return;
     var col = e.target.closest('.hx-kc'), to = col && SK[col.dataset.stage], card = q(kb, '.ux-ocard.dragging');
@@ -268,7 +269,7 @@
         if (back) {
           var o = offOf(c.id);
           if (o) { o.chain.forEach(function (y) { y.done = false; y.status = 'Pending'; y.at = ''; }); Object.assign(o, { salary: '', issued: '', status: '', accepted: '', inOffer: false }); (o.apHist = o.apHist || []).push({ at: new Date().toISOString(), by: me(), text: 'Approvals cleared, candidate sent back to interviews' }); }
-          c.intDone = false; c.status = 'Shortlisted'; c.reason = ''; c.statusDate = d; c.history.push({ date: d, text: 'Removed from onboarding, sent back to interviews: ' + r });
+          c.intDone = false; c.intSkip = null; c.mgmt = null; c.status = 'Shortlisted'; c.reason = ''; c.statusDate = d; c.history.push({ date: d, text: 'Removed from onboarding, sent back to interviews: ' + r });
         } else { c.status = 'Rejected'; c.reason = r; c.statusDate = d; c.history.push({ date: d, text: 'Status → Rejected: ' + r + ' (removed from onboarding)' }); }
         var vv = K.vac(c.vacancy); if (vv && vv.id && K.refreshVacancy) try { K.refreshVacancy(vv); } catch (e) {}
         K.audit && K.audit('Case ' + cs.id + ': candidate removed (' + (back ? 'back to interviews' : 'rejected') + ')'); K.save(); setTimeout(function () { K.render(); }, 0);
@@ -318,7 +319,7 @@
     var col = b.closest('.hx-kc'), st = SK[col && col.dataset.stage] || '';
     var l = [{ label: 'View', fn: function () { K.ACTIONS.offerOpen({ dataset: { id: c.id } }); } }];
     if (st === 'ready' && offOf(c.id) && K.ACTIONS.apCheck) l.push({ label: 'Approval checklist', fn: function () { K.ACTIONS.apCheck({ dataset: { id: c.id } }); } });
-    if (st === 'offer') l.push({ label: 'View offer', fn: function () { offerInfo(c, false); } });
+    if (st === 'offer' || (st === 'appr' && inOffer(offOf(c.id)))) l.push({ label: 'View offer', fn: function () { offerInfo(c, false); } });
     if (st === 'sel') l.push({ label: 'Final offer', fn: function () { offerInfo(c, true); } });
     K.menu(b, l);
   };

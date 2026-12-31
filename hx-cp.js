@@ -29,7 +29,7 @@
     'Docs verified': { sub: 'Documents of the candidate', docs: true, fields: [
       f('verBy', 'Verified by', 'select', true, prop('Docs verified', 'verBy'), users), f('verOn', 'Verified on', 'date', true, prop('Docs verified', 'verOn')), f('note', 'Note', 'textarea', false, prop('Docs verified', 'note'))] },
     'Contract signed': { sub: 'Contract terms, salary, allowances, leave and both signatures', fields: [
-      f('start', 'Contract start date', 'date', true, own('contract.start')), f('term', 'Contract term (months)', 'number', true, own('contract.term')), f('salary', 'Salary', 'number', true, own('contract.salary')), f('currency', 'Salary currency', 'select', true, own('contract.currency'), curs), f('probation', 'Probation (months)', 'number', false, own('contract.probation')),
+      f('currency', 'Salary currency', 'select', true, own('contract.currency'), curs), f('salary', 'Salary', 'number', true, own('contract.salary')), f('term', 'Contract term (months)', 'number', true, own('contract.term')), f('probation', 'Probation (months)', 'number', false, own('contract.probation')),
       f('benefits', 'Benefits', 'multi', false, own('contract.benefits'), function () { return ['Housing', 'Medical', 'Travel', 'Mobile', 'Meals']; }),
       f('paid', 'Paid leave days', 'number', true, own('contract.paid')), f('unpaid', 'Unpaid leave days', 'number', true, own('contract.unpaid')), f('empSigned', 'Employee signed on', 'date', true, own('contract.empSigned')), f('coSigned', 'Company signed on', 'date', true, own('contract.coSigned')), f('copy', 'Signed copy', 'file', true, own('contract.copy')),
       f('allow', 'Allowance', 'allow', false, own('contract.allowances'))] },
@@ -38,7 +38,7 @@
     'Ticketed': { sub: 'Flights booked and pickup arranged', fields: [
       f('vstatus', 'Visa status', 'select', false, own('visa.status'), function () { return ['Not started', 'Applied', 'Approved', 'Rejected', 'Non-Applicable']; }), f('agent', 'Travel agent and contact', 'text', false, own('visa.agent')), f('itinerary', 'Itinerary', 'file', true, own('visa.itinerary')), f('invoice', 'Invoice', 'file', false, own('visa.invoice')),
       f('legs', 'Flight legs', 'legs', true, own('visa.legs')), f('family', 'Family travelers', 'family', false, own('visa.family')),
-      f('pickup', 'Pickup driver', 'text', false, own('visa.pickup'), null, 'Pickup'), f('drop', 'Drop driver', 'text', false, own('visa.drop'))] },
+      f('pickup', 'Pickup driver', 'text', false, own('visa.pickup'), null, 'Pickup')] },
     'Arrived': { sub: 'When the candidate reached Liberia', fields: [
       f('at', 'Actual arrival', 'datetime-local', true, own('arrival.at'))] },
     'Joined': { sub: 'Manager, joining form, bank and emergency contact', fields: [
@@ -50,6 +50,8 @@
   Object.keys(S).forEach(function (s) { STAGE_PROPS[s] = S[s]; });
   /* saved set-up: required choice of the stage's own properties + extra properties added by the user */
   function cfgSync() {
+    /* the contract has no start date any more */
+    var sc = (DB.stageProps || {})['Contract signed']; if (sc && sc.some(function (e) { return e.builtin && e.k === 'start'; })) { sc = sc.filter(function (e) { return !(e.builtin && e.k === 'start'); }); var at = function (k) { return sc.findIndex(function (e) { return e.builtin && e.k === k; }); }; if (at('term') >= 0 && at('currency') > at('term')) { var tm = sc.splice(at('term'), 1)[0]; sc.splice(at('currency') + 1, 0, tm); } DB.stageProps['Contract signed'] = sc; save(); }
     if (DB.stagePropsV === 4) return; if (DB.stagePropsV === 3) { Object.keys(DB.stageProps || {}).forEach(function (s) { DB.stageProps[s].forEach(function (e) { if (e.builtin) e.req = false; }); }); DB.stagePropsV = 4; save(); return; } var old = DB.stageProps || {}, v2 = DB.stagePropsV === 2; DB.stageProps = {};
     function put(x) { return { k: x.k, label: x.label, type: x.type, req: false, builtin: true }; }
     /* version 3: no room, a currency and allowances in the contract. What the user changed in Set Properties stays */
@@ -79,6 +81,11 @@
   var SST = ['Pending', 'In Progress', 'Completed', 'Non-Applicable'], SL = STAGES.slice(1);
   function stages(cs) { if (!cs.stages) { cs.stages = {}; if (!cs.exception || cs.stage) SL.forEach(function (s) { if (STAGES.indexOf(s) <= STAGES.indexOf(cs.stage)) cs.stages[s] = s === 'Visa in process' && s === cs.stage && cs.visa.status !== 'Approved' ? 'In Progress' : 'Completed'; }); } return cs.stages; }
   function sstat(cs, s) { var x = stages(cs)[s]; return x || (s === 'Docs verified' && cs.docs.some(function (d) { return d.file || d.status === 'Verified'; }) ? 'In Progress' : 'Pending'); }
+  /* a card that has moved on: the stages behind it are Completed, filled in or not. Non-Applicable ones stay that way. The stage it is in keeps the status of its form */
+  function match(cs) {
+    if (cs.exception || !cs.stage || cs.stSeen === cs.stage) return false; var n = STAGES.indexOf(cs.stage), z = stages(cs); cs.stSeen = cs.stage;
+    SL.forEach(function (s) { if (STAGES.indexOf(s) < n && z[s] !== 'Non-Applicable') z[s] = 'Completed'; }); return true;
+  }
   function prog(cs) { var l = SL.map(function (s) { return sstat(cs, s); }), na = l.filter(function (x) { return x === 'Non-Applicable'; }).length, d = l.filter(function (x) { return x === 'Completed'; }).length; return { done: d, all: SL.length - na, na: na, pc: SL.length === na ? 100 : Math.round(d / (SL.length - na) * 100) }; }
   function strip(cs) {
     var p = prog(cs);
@@ -140,9 +147,9 @@
   function stageForm(cs, to, move) {
     if (!S[to]) return doMove(cs, to); CS = cs;
     var list = cfg(to), sec = '', now = sstat(cs, to), touched = now === 'Completed' || now === 'Non-Applicable';
-    var two = list.some(function (x) { return x.type === 'allow'; }), step = 0;
-    var body = '<p class="cpx-sub">' + esc(cname(caseCand(cs))) + ' · ' + esc(S[to].sub) + '</p>' + (two ? '<ol class="sl-steps cpx-steps"><li><i></i><span>Contract</span></li><li><i></i><span>Allowance</span></li></ol>' : '') + '<div class="cpx-fb"><div data-pane="0">' + field('Stage status', sel('stg', SST, now === 'Pending' ? 'In Progress' : now, null, 'data-stg')) + '<p class="hx-help cpx-na" hidden>This stage does not apply to this candidate. It is not counted as pending and does not hold anything back.</p></div><div class="cpx-sf">' + (S[to].docs ? docForm(cs) : '') + [list.filter(function (x) { return x.type !== 'allow'; }), list.filter(function (x) { return x.type === 'allow'; })].map(function (part, n) { return n && !two ? '' : '<div class="cpx-g" data-pane="' + n + '">' + part.map(function (x) {
-      var v = x.get(cs), h = ''; if (n && !(v || []).length) v = [{}]; if (x.type === 'select' && v === 'Not started') v = ''; if (to === 'Docs verified' && x.k === 'verOn' && !v) v = iso(today()); if (to === 'Joined' && x.k === 'site' && !v) v = caseVac(cs).site; if (x.k === 'currency' && x.gate && !v) v = 'USD';
+    var S2 = S[to].step2, late2 = function (x) { return S2 ? !!x.k && S2.keys.indexOf(x.k) >= 0 : x.type === 'allow'; }, two = list.some(late2), step = 0;
+    var body = '<p class="cpx-sub">' + esc(cname(caseCand(cs))) + ' · ' + esc(S[to].sub) + '</p>' + (two ? '<ol class="sl-steps cpx-steps">' + (S2 ? S2.names : ['Contract', 'Allowance']).map(function (n) { return '<li><i></i><span>' + n + '</span></li>'; }).join('') + '</ol>' : '') + '<div class="cpx-fb"><div data-pane="0">' + field('Stage status', sel('stg', SST, now === 'Pending' ? 'In Progress' : now, null, 'data-stg')) + '<p class="hx-help cpx-na" hidden>This stage does not apply to this candidate. It is not counted as pending and does not hold anything back.</p></div><div class="cpx-sf">' + (S[to].docs ? docForm(cs) : '') + [list.filter(function (x) { return !late2(x); }), list.filter(late2)].map(function (part, n) { return n && !two ? '' : '<div class="cpx-g" data-pane="' + n + '">' + part.map(function (x) {
+      var v = x.get(cs), h = ''; if (n && (x.type === 'allow' || x.type === 'family') && !(v || []).length) v = [{}]; if (x.type === 'select' && v === 'Not started') v = ''; if (to === 'Docs verified' && x.k === 'verOn' && !v) v = iso(today()); if (to === 'Joined' && x.k === 'site' && !v) v = caseVac(cs).site; if (x.k === 'currency' && x.gate && !v) v = 'USD';
       if (x.sec && x.sec !== sec) h = '<p class="hx-sub cpx-w">' + esc(x.sec) + '</p>'; sec = x.sec || sec; return h + control(x, v);
     }).join('') + '</div>'; }).join('') + '</div><div class="cpx-gate" hidden></div></div>';
     modal(to, body, '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Save</button>');
@@ -151,9 +158,9 @@
     function docV(v, d, i) { return { file: v._d['docf' + i], status: v._d['docs' + i], no: v._d['docn' + i], issue: v._d['doci' + i], expiry: v._d['doce' + i], later: !!v._d['docl' + i] }; }
     /* wrong = can never be saved; miss = marked mandatory in Set Properties; open = not filled yet, only used to suggest the status */
     function look(v) {
-      var o = { wrong: [], miss: [], open: 0 };
-      list.forEach(function (x) { if (x.req && empty(x, v[x.k])) o.miss.push([x.label, x.type === 'legs' ? 'Add at least one flight.' : x.label + ' is required.']); else if (x.gate && empty(x, v[x.k])) o.open++; });
-      if (to === 'Visa in process' && v.status && ['Applied', 'Approved', 'Non-Applicable'].indexOf(v.status) < 0) o.open++;
+      var o = { wrong: [], miss: [], open: S[to].more ? S[to].more(v) : 0 }, off = S[to].off ? S[to].off(v, cs) : [];
+      list.forEach(function (x) { if (off.indexOf(x.k) >= 0) return; if (x.req && empty(x, v[x.k])) o.miss.push([x.label, x.type === 'legs' ? 'Add at least one flight.' : x.label + ' is required.']); else if (x.gate && empty(x, v[x.k])) o.open++; });
+      if (to === 'Visa in process' && v.status && ['Applied', 'Approved', 'Issued', 'Non-Applicable'].indexOf(v.status) < 0) o.open++;
       if (v.legs && v.legs.some(function (l) { return !l.from || !l.to || !l.no || !l.dep || !l.arr; })) o.open++;
       if (v.legs && v.legs.some(function (l) { return l.arr && l.dep && l.arr <= l.dep; })) o.wrong.push([lb('legs'), 'Arrival must be after departure.']);
       if (v.allow && v.allow.some(function (a) { return !a.name || !(+a.amount > 0); })) o.wrong.push([lb('allow'), 'Write a name and an amount above zero for every allowance, or remove the row.']);
@@ -178,8 +185,8 @@
     function note() { var g = md.querySelector('.cpx-gate'), l = to === 'Joined' && ss.value === 'Completed' && cs.stage !== 'Joined' ? SL.filter(function (s) { return s !== to && ['Completed', 'Non-Applicable'].indexOf(sstat(cs, s)) < 0; }) : []; g.hidden = !l.length; if (l.length) g.innerHTML = '<b>Other stages are still open</b><ul>' + l.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul><span>You can confirm now and finish them later.</span>'; }
     md.addEventListener('change', function (e) { if (e.target === ss) { touched = true; clearErr(md); } setTimeout(follow, 0); }); md.addEventListener('input', function () { setTimeout(follow, 0); }); md.addEventListener('click', function () { setTimeout(follow, 0); }); follow();
     UI.mok = function () {
-      clearErr(MD); var v = readForm(to, list), stt = ss.value, o = look(v), bad = stt === 'Non-Applicable' ? [] : o.wrong.concat(stt === 'Completed' ? o.miss : []), al = lb('allow');
-      if (two && stt !== 'Non-Applicable') { var one = bad.filter(function (x) { return x[0] !== al; }); if (!step) { if (!one.length) { go(1); return false; } bad = one; } else if (one.length) go(0); }
+      clearErr(MD); var v = readForm(to, list), stt = ss.value, o = look(v), bad = stt === 'Non-Applicable' ? [] : o.wrong.concat(stt === 'Completed' ? o.miss : []), al = list.filter(late2).map(function (x) { return x.label; });
+      if (two && stt !== 'Non-Applicable') { var one = bad.filter(function (x) { return al.indexOf(x[0]) < 0; }); if (!step) { if (!one.length) { go(1); return false; } bad = one; } else if (one.length) go(0); }
       if (bad.length) { bad.forEach(function (x) { setErr(MD, x[0], x[1]); if (x[2] != null) MD.querySelector('details[data-d="' + x[2] + '"]').open = true; }); var e = [].find.call(MD.querySelectorAll('.hx-err'), function (n) { return n.textContent; }); if (e) e.scrollIntoView({ block: 'center' }); return false; }
       if (stt !== 'Non-Applicable') {
         if (S[to].docs) cs.docs.forEach(function (d, i) { var n = docV(v, d, i), was = d.status; if (n.file && n.status === 'Pending') n.status = 'Received'; Object.assign(d, n); if (d.status !== was) d.verified = d.status === 'Verified' ? iso(today()) : ''; });
@@ -202,7 +209,7 @@
   };
   function sync() {
     var ch = false;
-    DB.cases.forEach(function (cs) { stages(cs); cs.checklist.forEach(function (k) {
+    DB.cases.forEach(function (cs) { if (match(cs)) ch = true; cs.checklist.forEach(function (k) {
       var p = PROOF[k.task]; if (!p || k.manual || k.status === 'Non-Applicable') return; var ok = p(cs);
       if (k.auto && k.status !== 'Verified') { k.auto = false; k.manual = true; ch = true; } else if (ok && k.status !== 'Verified') { k.status = 'Verified'; k.verified = iso(today()); k.auto = true; ch = true; } else if (!ok && k.auto) { k.status = 'Pending'; k.verified = ''; k.auto = false; ch = true; }
     }); });
@@ -320,11 +327,11 @@
   function body(cs, t) {
     var ro = !!cs.exception, v = caseVac(cs);
     if (t === 'details') return sech('Candidate details', ro ? '' : editBtn('details')) + tiles([['id', 'Candidate ID', caseCand(cs).id], ['id', 'Employee ID', caseCand(cs).empId], ['build', 'Company', v.company], ['pin', 'Site', v.site], ['layers', 'Department', v.dept], ['layers', 'Sub-Department', v.sub || window.HXTREE.subOf(v.company, v.site, v.dept, v.position)], ['user', 'Case owner', cs.owner], ['cal', 'Target joining date', fmt(cs.target)]]);
-    if (t === 'contract') { var k = cs.contract; return sech('Contract', ro ? '' : editBtn('contract')) + tiles([['cal', 'Contract start date', fmt(k.start)], ['cal', 'Contract term', k.term ? k.term + ' months' : ''], ['money', 'Salary (restricted)', k.salary ? money(k.salary, k.currency) : ''], ['cal', 'Probation period', k.probation ? k.probation + ' months' : ''], ['cal', 'Paid leave days', k.paid], ['cal', 'Unpaid leave days', k.unpaid], ['cal', 'Employee signed on', fmt(k.empSigned)], ['cal', 'Company signed on', fmt(k.coSigned)], ['doc', 'Signed copy', k.copy], ['layers', 'Benefits', (k.benefits || []).join(', ')]]) + sech('Allowances', '') + table(['Allowance', 'Amount'], (k.allowances || []).map(function (a) { return ['<b>' + esc(a.name) + '</b>', money(a.amount, k.currency)]; }).concat((k.allowances || []).length > 1 ? [['<b>Total</b>', '<b>' + money(k.allowances.reduce(function (n, a) { return n + (+a.amount || 0); }, 0), k.currency) + '</b>']] : []), 'No allowance added. Use Edit to add one.'); }
+    if (t === 'contract') { var k = cs.contract; return sech('Contract', ro ? '' : editBtn('contract')) + tiles([['cal', 'Contract term', k.term ? k.term + ' months' : ''], ['money', 'Salary (restricted)', k.salary ? money(k.salary, k.currency) : ''], ['cal', 'Probation period', k.probation ? k.probation + ' months' : ''], ['cal', 'Paid leave days', k.paid], ['cal', 'Unpaid leave days', k.unpaid], ['cal', 'Employee signed on', fmt(k.empSigned)], ['cal', 'Company signed on', fmt(k.coSigned)], ['doc', 'Signed copy', k.copy], ['layers', 'Benefits', (k.benefits || []).join(', ')]]) + sech('Allowances', '') + table(['Allowance', 'Amount'], (k.allowances || []).map(function (a) { return ['<b>' + esc(a.name) + '</b>', money(a.amount, k.currency)]; }).concat((k.allowances || []).length > 1 ? [['<b>Total</b>', '<b>' + money(k.allowances.reduce(function (n, a) { return n + (+a.amount || 0); }, 0), k.currency) + '</b>']] : []), 'No allowance added. Use Edit to add one.'); }
     if (t === 'visa') {
       var z = cs.visa, A = Object.assign({ travelBefore: '7, 3, 1', arrivalBefore: '3, 1', sameDay: true }, (DB.masters || {}).alerts), al = [];
       if (z.legs.length) { var dep = z.legs[0].dep, arr = last(z.legs).arr; [[A.travelBefore, dep, 'departure'], [A.arrivalBefore, arr, 'arrival']].forEach(function (x) { String(x[0] || '').split(',').map(Number).filter(Boolean).forEach(function (n) { al.push([n + (n === 1 ? ' day' : ' days') + ' before ' + x[2], shift(x[1], -n)]); }); }); if (A.sameDay) al.push(['Same-day check', iso(arr)]); al.sort(function (a, b) { return a[1] < b[1] ? -1 : 1; }); }
-      return sech('Visa', ro ? '' : editBtn('visa')) + tiles([['id', 'Visa / work permit ref', z.ref], ['doc', 'Visa status', z.status], ['doc', 'Invitation letter ref', z.invite], ['doc', 'Invitation letter', z.inviteFile]]) + sech('Booking', ro ? '' : editBtn('ticket')) + tiles([['doc', 'Itinerary', z.itinerary], ['doc', 'Invoice', z.invoice], ['phone', 'Travel agent and contact', z.agent], ['user', 'Pickup driver', z.pickup], ['user', 'Drop driver', z.drop]]) +
+      return sech('Visa', ro ? '' : editBtn('visa')) + tiles([['id', 'Visa / work permit ref', z.ref], ['doc', 'Visa status', z.status], ['doc', 'Invitation letter ref', z.invite], ['doc', 'Invitation letter', z.inviteFile]]) + sech('Booking', ro ? '' : editBtn('ticket')) + tiles([['doc', 'Itinerary', z.itinerary], ['doc', 'Invoice', z.invoice], ['phone', 'Travel agent and contact', z.agent], ['user', 'Pickup driver', z.pickup]]) +
         tg('visa', [['Flight legs', z.legs.length, table(['Flight no.', 'From', 'To', 'Departure (local time)', 'Arrival (local time)'], z.legs.map(function (l) { return ['<b>' + esc(l.no) + '</b>', esc(l.from), esc(l.to), dt(l.dep), dt(l.arr)]; }), 'No flight added yet.')], ['Family travelers', z.family.length, table(['Name', 'Relation', 'Passport no.'], z.family.map(function (p) { return ['<b>' + esc(p.name) + '</b>', esc(blank(p.rel)), esc(blank(p.passport))]; }), 'No family travelers.')], ['Travel alerts', al.length, table(['Alert', 'Date', 'Status'], al.map(function (x) { var d = daysUntil(x[1]); return ['<b>' + esc(x[0]) + '</b>', fmt(x[1]), d < 0 ? chip('Passed') : d === 0 ? chip('Today', 'c-red') : chip('In ' + d + (d === 1 ? ' day' : ' days'), 'c-blue')]; }), 'Alerts are set from the flight dates: ' + A.travelBefore + ' days before departure, ' + A.arrivalBefore + ' days before arrival' + (A.sameDay ? ' and on the day' : '') + '.')]]);
     }
     if (t === 'expenses') { var s = sums(cs); return sech('Expenses', cs.closed ? '' : '<button type="button" class="hx-btn cpx-eb" data-act="expAdd">' + ic(I.plus) + ' Add expense</button>') + tiles([['money', 'Total', s[0]], ['money', 'Refund / credit', s[1]], ['money', 'Net outstanding', s[2]]]).replace('hx-kv', 'hx-kv three') + table(['Expense', 'Type', 'Amount', 'Currency', 'Paid by', 'Receipt', 'Approval', 'Refund / credit', 'Net'], cs.expenses.map(function (e) { return ['<b>' + esc(e.id) + '</b>', esc(e.type) + (e.revisedOf ? ' ' + chip('Revised', 'c-blue') : ''), money(e.amount, e.currency), esc(e.currency), esc(e.paidBy), esc(blank(e.receipt)), st(e.approval), money(e.refund || 0, e.currency), money((+e.amount || 0) - (+e.refund || 0), e.currency)]; }), 'No expense added yet. Visa, ticket, housing and other costs show here.'); }
@@ -417,7 +424,7 @@
     else h = '<ol class="sl-steps">' + CAS.map(function (n) { return '<li><i></i><span>' + n + '</span></li>'; }).join('') + '</ol>' + [
       field('Company', sel('company', cos, co, 'Select', 'data-chg="caCo"'), true) + field('Vacancy', sel('vacancy', caVacs(co), '', 'Select', 'data-chg="caVac"'), true) + (cos.length ? '' : '<p class="rec-none ca-nv">No company has an open vacancy. <button type="button" class="rec-new" data-act="caNewVac">Create vacancy</button></p>') + '<div id="ca-v" class="rec-st"></div>' + G + field('Case owner', sel('owner', users(), users()[0]), true) + field('Target joining date', inp('target', '', 'date'), true) + '</div>',
       G + field('First name', inp('first', ''), true) + field('Last name', inp('last', ''), true) + '</div>' + G + field('Date of birth', inp('dob', '', 'date'), true) + field('Phone', inp('phone', '', 'tel'), true) + '</div>' + field('Email', inp('email', '', 'email'), true) + field('Education', ta('education', '')),
-      G + field('CV', fileInp('cv', '')) + field('CV status', sel('cvStatus', ['Received', 'Pending'], 'Pending'), true) + '</div>' + G + field('Total experience', inp('exp', '', 'number')) + K.payField('Approved salary', 'offSal', '', 'USD') + '</div>' + K.curField('salCur', 'USD') + field('Remarks', ta('remarks', ''))
+      G + field('CV', fileInp('cv', '')) + field('CV status', sel('cvStatus', ['Received', 'Pending'], 'Pending'), true) + '</div>' + field('Total experience', inp('exp', '', 'number')) + G + K.curField('salCur', 'USD') + K.payField('Approved salary', 'offSal', '', 'USD') + '</div>' + field('Remarks', ta('remarks', ''))
     ].map(function (x, i) { return '<div class="rec-st" data-st="' + i + '">' + x + '</div>'; }).join('');
     OV.querySelector('.ca-b').innerHTML = h; if (CA.m === 'man') CHANGES.caCo(OV.querySelector('[name="company"]')); caStep(0); enhance(OV);
   }
@@ -514,7 +521,10 @@
     var R = 9, C = 2 * Math.PI * R, left = l.length - n, ring = '<svg class="kf-r" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="3.500" aria-hidden="true"><circle cx="12" cy="12" r="9" class="t"/>' + (n ? '<circle cx="12" cy="12" r="9" class="p" stroke-linecap="round" transform="rotate(-90 12 12)" stroke-dasharray="' + (C * n / l.length).toFixed(2) + ' ' + C.toFixed(2) + '"/>' : '') + (all ? '<path d="m8.500 12.200 2.400 2.400 4.600-4.900" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' : '') + '</svg>';
     return '<div class="hx-kfoot kf"><span class="kf-o" title="Case owner: ' + esc(cs.owner || '-') + '"><span class="hx-kav sm">' + initials(o) + '</span><span><small>Stages ' + p.done + ' of ' + p.all + '</small>' + esc(o) + '</span></span><span class="kf-n' + (all ? ' ok' : '') + '" title="Checklist and documents: ' + n + ' of ' + l.length + ' verified">' + ring + (all ? 'All done' : left + ' pending') + '</span></div>';
   }
-  window.HXONB = { stageForm: stageForm, foot: foot };
+  /* hx-onb.js adds the travel, reminder, expense and report parts through this */
+  window.HXONB = { stageForm: function (a, b, c) { return stageForm(a, b, c); }, foot: function (a) { return foot(a); }, S: S, PROOF: PROOF, CP: CP, finals: finals,
+    h: { f: f, own: own, P: P, log: log, ic: ic, I: I, chip: chip, blank: blank, dt: dt, tiles: tiles, table: table, sech: sech, tg: tg, editBtn: editBtn, last: last, shift: shift, users: users, readForm: readForm, itemList: itemList, itemOf: itemOf, sstat: sstat, country: function (x) { return country(x); }, put: function (x) { return { k: x.k, label: x.label, type: x.type, req: false, builtin: true }; } },
+    swap: { body: function (g) { body = g(body); }, alerts: function (g) { alerts = g(alerts); }, items: function (g) { items = g(items); }, itemForm: function (g) { itemForm = g(itemForm); }, setItem: function (g) { setItem = g(setItem); }, stageForm: function (g) { stageForm = g(stageForm); }, foot: function (g) { foot = g(foot); }, country: function (g) { country = g(country); }, legRow: function (g) { legRow = g(legRow); }, caDraw: function (g) { caDraw = g(caDraw); }, render: function (g) { renderOnboarding = g(renderOnboarding); K.set('renderOnboarding', renderOnboarding); } } };
   cfgSync(); sync(); K.set('renderOnboarding', renderOnboarding); K.set('caseView', caseView);
     })();
   }

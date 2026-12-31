@@ -21,3 +21,9 @@
 .hx .hxf-a{cursor:pointer;text-decoration:underline;text-decoration-color:#9fb0cc;text-underline-offset:3px}
 .hx .hxf-a:hover{color:#1f5bb5;text-decoration-color:currentColor}
 .hx .hxf-a:focus-visible{outline:2px solid #253555;outline-offset:2px;border-radius:4px}
+
+/* documents shown inside the field as chips */
+.hx .hxf-ch{height:auto!important;min-height:48px}.hx .hxf-ch>input.hx-filein{position:absolute;inset:0;width:100%;height:100%!important;color:transparent!important}
+.hx .hxf-cs{position:relative;display:flex;flex-wrap:wrap;gap:6px;padding:24px 48px 9px 14px;pointer-events:none}.hx .hxf-cs[hidden]{display:none}
+.hx .hxf-c{display:inline-flex;align-items:center;max-width:100%;height:28px;padding:0 4px 0 12px;border-radius:999px;background:#e8ecf6;color:#253555;pointer-events:auto}.hx .hxf-c button{border:0;background:none;color:inherit;font:500 12px/18px Montserrat,sans-serif;cursor:pointer}.hx .hxf-c [data-c="v"]{min-width:0;padding:0 8px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hx .hxf-c [data-c="v"]:hover{text-decoration:underline}
+.hx .hxf-c [data-c="x"]{flex:none;display:grid;place-items:center;width:20px;height:20px;padding:0;border-radius:50%}.hx .hxf-c [data-c="x"]:hover{background:#fff;color:#b91c1c}.hx .hxf-c button:focus-visible{outline:2px solid #4672b1;outline-offset:1px}

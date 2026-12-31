@@ -1,0 +1,15 @@
+/* Assets of one employee (hx-emp-ast.js) */
+[data-epa-off]{visibility:hidden!important}
+.epa-k{grid-template-columns:repeat(4,minmax(0,1fr))}
+.epa-t .hx-table tr.click{cursor:pointer}.epa-t .hx-table .epa-c{width:64px;text-align:center;padding:0}
+.epa-i{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:#253555;cursor:pointer}.epa-i:hover{background:#e8ecf6}
+.epa-i:focus-visible,.epa-l:focus-visible{outline:2px solid #4672b1;outline-offset:1px}
+.epa-n{display:flex;flex-direction:column;align-items:center;gap:6px;padding:56px 16px;text-align:center}.epa-n b{font-size:16px;font-weight:600;color:#3d3d3d}.epa-n span{font-size:14px;color:#6d6d6d}.epa-n .hx-btn{margin-top:10px}
+.epa-d{display:flex;flex-direction:column;gap:14px}
+.epa-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}.epa-kv>div{padding:9px 14px;border-radius:14px;background:#f4f6fb;min-width:0}.epa-kv dt{font-size:12px;line-height:16px;color:#6d6d6d}.epa-kv dd{margin:0;font-size:14px;line-height:20px;font-weight:600;color:#3d3d3d;overflow-wrap:anywhere}
+.epa-h{display:flex;flex-direction:column;gap:0;margin:0;padding:0;list-style:none}.epa-h li{position:relative;display:flex;justify-content:space-between;gap:12px;padding:7px 0 7px 20px;font-size:13px;line-height:18px}.epa-h li::before{content:"";position:absolute;left:4px;top:12px;width:8px;height:8px;border-radius:50%;background:#4672b1}.epa-h li:not(:last-child)::after{content:"";position:absolute;left:7px;top:22px;bottom:-10px;width:2px;background:#e8ecf6}.epa-h b{font-weight:500;color:#3d3d3d}.epa-h span{flex:none;color:#6d6d6d}
+.epa-l{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;padding:4px 0;border:0;background:none;font:600 14px/20px Montserrat,sans-serif;color:#345995;cursor:pointer}.epa-l:hover{text-decoration:underline}
+.epa-w{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border:1px solid #e8ecf6;border-radius:16px;font-size:14px;line-height:20px}.epa-w b{display:block;font-weight:600;color:#3d3d3d}.epa-w span{display:block;font-size:12px;line-height:16px;color:#6d6d6d}.epa-w .r{text-align:right}
+.epa-m .hx-mh{position:relative}.epa-m .hx-mh .hx-x{position:absolute!important;right:0!important;top:0!important}
+/* fixed value: no + and no x */
+.epa-fix{pointer-events:none}.epa-fix .sl-add,.epa-fix em>button,.epa-fix svg{display:none!important}.hx .hx-field.epa-fix .hx-sel .hx-dd.hx-dd,.hx .hx-field.epa-fix .hx-sel{background:#f4f6fb!important}.epa-fix .sl-pf,.epa-fix .hx-input,.epa-fix select,.epa-fix .hx-select{background:#f4f6fb!important}

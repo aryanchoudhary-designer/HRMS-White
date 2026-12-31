@@ -11,3 +11,10 @@
 /* the button while its list is open */
 [data-dd-open][data-dd-open][data-dd-open]{border-color:#345995!important}
 [data-dd-up]>*{transform:rotate(180deg);transform-origin:center;transform-box:view-box}
+/* the focus ring of a field is drawn inside it, so a form's scroll edge can never cut it */
+.hx.hx :is(.hx-field,.hx-flw,.sl-rp-g,.hx-li) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select,button):focus-visible,.hx.hx .hx-dd:focus-visible{outline:2px solid #4672b1!important;outline-offset:-2px!important}
+.hx.hx :is(.hx-modal,.hx-drawer) :is(summary,.sl-add,.sl-bin):focus-visible{outline:2px solid #4672b1;outline-offset:-2px}
+/* a field that waits for another one */
+.hx .hx-field[data-dep]{cursor:not-allowed}.hx .hx-field[data-dep] :is(.hx-dd,.sl-pf){background:#ebebed!important;border-color:transparent!important;box-shadow:none!important}.hx .hx-field[data-dep] :is(.hx-dd,.sl-pf,label)>*{opacity:.5}.hx .hx-field[data-dep]>label,.hx .hx-field[data-dep] .hx-sel>label{color:#a0a0a0!important}
+/* a search inside its own rounded box: the box shows the focus */
+:is(.sl-pk-q,.sl-search,.ux2-pk-q,.em-q,.py-q,.cx-srch,.hx-kh-q) input:focus-visible,.hx.hx.hx :is(.sl-pk-q,.ux2-pk-q,.em-q,.py-q,.cx-srch) input:focus-visible{outline:0!important;box-shadow:none!important}

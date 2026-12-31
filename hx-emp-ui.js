@@ -69,6 +69,7 @@
       x.kids.forEach(function (c, i) { if (drop.indexOf(i % x.n) >= 0 && c.style.display !== 'none') c.style.setProperty('display', 'none', 'important'); });
     });
   }
+  window.HXDROP = dropCols;
   /* only the Attendance page gets the hierarchy; the Employees page keeps its own department list */
   function navs() {
     var on = false; /* the separate hierarchy box is no longer used: department names are renamed in place (see names()) */

@@ -19,7 +19,7 @@
   function uid(p) { return p + Math.random().toString(36).slice(2, 8); }
 
   /* the currencies offered in salary and allowance fields; add a code here and in PAYROLL_CURRENCIES (hrms-backend.js) */
-  window.HX_CURRENCIES = ['USD', 'LRD'];
+  window.HX_CURRENCIES = ['USD', 'INR'];
 
   // ---------- masters ----------
   var M = {
@@ -113,7 +113,17 @@
 
   var DB;
   function load() { try { var s = localStorage.getItem(KEY); if (s) { DB = JSON.parse(s); ensure(); return; } } catch (e) {} DB = seed(); ensure(); save(); }
-  function ensure() { var x = seed2(); Object.keys(x).forEach(function (k) { if (DB[k] == null) DB[k] = x[k]; }); Object.keys(x.seq2).forEach(function (k) { if (DB.seq[k] == null) DB.seq[k] = x.seq2[k]; }); applyMasters(); }
+  function ensure() { var x = seed2(); Object.keys(x).forEach(function (k) { if (DB[k] == null) DB[k] = x[k]; }); Object.keys(x.seq2).forEach(function (k) { if (DB.seq[k] == null) DB.seq[k] = x.seq2[k]; }); toRupees(); applyMasters(); }
+  /* once per browser: amounts that were kept in Liberian dollars are now in rupees, worth the same */
+  function toRupees() {
+    if (DB.inr1) return; DB.inr1 = 1; var n = function (o, k) { if (o && o[k] !== '' && o[k] != null && !isNaN(+o[k])) o[k] = Math.round(+o[k] * 92.9 / 185.5); };
+    (DB.candidates || []).forEach(function (c) { if ((c.curCur || c.salCur) === 'LRD') { n(c, 'curSal'); if (c.lastJob) n(c.lastJob, 'salary'); if (c.curCur) c.curCur = 'INR'; } if (c.salCur === 'LRD') { n(c, 'expSal'); if (!c.offCur) n(c, 'offSal'); c.salCur = 'INR'; } if (c.offCur === 'LRD') { n(c, 'offSal'); c.offCur = 'INR'; } });
+    (DB.offers || []).forEach(function (o) { if (o.currency === 'LRD') { n(o, 'salary'); o.currency = 'INR'; } });
+    (DB.vacancies || []).forEach(function (v) { if (v.budgetCur === 'LRD') { n(v, 'budget'); v.budgetCur = 'INR'; } });
+    (DB.cases || []).forEach(function (c) { var k = c.contract; if (k && k.currency === 'LRD') { n(k, 'salary'); (k.allowances || []).forEach(function (a) { n(a, 'amount'); }); k.currency = 'INR'; } });
+    Object.keys(DB).map(function (k) { return DB[k]; }).concat((DB.cases || []).map(function (c) { return c.expenses; })).forEach(function (l) { if (Array.isArray(l)) l.forEach(function (e) { if (e && e.currency === 'LRD') { n(e, 'amount'); n(e, 'refund'); e.currency = 'INR'; } }); });
+    var p = DB.masters && DB.masters.payroll; if (p && /LRD/.test(p.rate || '')) p.rate = 'INR 92.90 per USD'; setTimeout(save, 0);
+  }
   var SAVES = 0;
   function save() { SAVES++; try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} }
   function next(p) { DB.seq[p] = (DB.seq[p] || 0) + 1; return p + '-' + String(DB.seq[p]).padStart(4, '0'); }
@@ -176,7 +186,7 @@
   function curField(name, cur, label) { return field(label || 'Salary currency', sel(name, window.HX_CURRENCIES, cur || 'USD', null, 'data-curs'), true); }
   document.addEventListener('change', function (e) { var t = e.target; if (t && t.matches && t.matches('select[data-curs]')) (t.closest('.hx-modal,.hx-drawer') || document).querySelectorAll('.hx-suffix[data-cur]').forEach(function (n) { n.textContent = t.value; }); }, true);
   /* salary currency of a candidate (current, expected) and of the offer */
-  window.HXCUR = { cand: function (c) { return (c && c.salCur) || 'USD'; }, offer: function (c) { var o = c && (DB.offers || []).find(function (x) { return x.cand === c.id; }); return (o && o.currency) || (c && c.offCur) || window.HXCUR.cand(c); } };
+  window.HXCUR = { /* what the candidate earns today can be in another currency than the salary here */ cur: function (c) { return (c && c.curCur) || (c && c.salCur) || 'USD'; }, curs: ['USD', 'INR'], cand: function (c) { return (c && c.salCur) || 'USD'; }, offer: function (c) { var o = c && (DB.offers || []).find(function (x) { return x.cand === c.id; }); return (o && o.currency) || (c && c.offCur) || window.HXCUR.cand(c); } };
   /* the stage kept in the records as Selected is called Offer Accepted on every page */
   function lbl(t) { return t === 'Selected' ? 'Offer Accepted' : t; }
   function relabel(h) { return String(h).replace(/(>|· )(\s*)Selected(?=\s*[<(])/g, '$1$2Offer Accepted').replace(/(data-tp=")Selected"/g, '$1Offer Accepted"'); }
@@ -275,12 +285,13 @@
     if (DDM && DDM.sel === sel) { closeDD(); return; }
     closeDD();
     var r = btn.getBoundingClientRect(), menu = document.createElement('div'); menu.className = 'hx-ddm hx';
+    var clr = sel.hasAttribute('data-clr'); /* the chosen option can be clicked again to clear it */
     var items = Array.prototype.filter.call(sel.options, function (o) { return includeEmpty || o.value !== ''; });
-    menu.innerHTML = items.length ? items.map(function (o) { return '<button type="button" data-v="' + esc(o.value) + '" class="' + (o.selected ? 'on' : '') + '">' + esc(o.textContent) + '</button>'; }).join('') : '<p class="hx-help" style="padding:10px 16px">No options</p>';
+    menu.innerHTML = items.length ? items.map(function (o) { return '<button type="button" data-v="' + esc(o.value) + '" class="' + (o.selected ? 'on' : '') + '"' + (o.selected && clr ? ' title="Click to clear"' : '') + '>' + (o.selected && clr ? '<svg style="float:right;margin-top:2px" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Clear"><path d="M6 6l12 12M18 6 6 18"/></svg>' : '') + esc(o.textContent) + '</button>'; }).join('') : '<p class="hx-help" style="padding:10px 16px">No options</p>';
     var h = Math.min(280, items.length * 40 + 12), below = window.innerHeight - r.bottom > h + 12;
     menu.style.cssText = 'position:fixed;left:' + r.left + 'px;min-width:' + r.width + 'px;' + (below ? 'top:' + (r.bottom + 6) : 'top:' + Math.max(8, r.top - h - 6)) + 'px;z-index:120';
     menu.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
-    menu.addEventListener('click', function (ev) { var b = ev.target.closest('button[data-v]'); if (!b) return; sel.value = b.dataset.v; closeDD(); btn.textContent = includeEmpty ? sel.options[sel.selectedIndex].textContent : ddText(sel); sel.dispatchEvent(new Event('change', { bubbles: true })); if (scope && scope !== ROOT) refreshDD(scope); });
+    menu.addEventListener('click', function (ev) { var b = ev.target.closest('button[data-v]'); if (!b) return; sel.value = clr && sel.value === b.dataset.v ? '' : b.dataset.v; closeDD(); btn.textContent = includeEmpty ? sel.options[sel.selectedIndex].textContent : ddText(sel); sel.dispatchEvent(new Event('change', { bubbles: true })); if (scope && scope !== ROOT) refreshDD(scope); });
     document.body.appendChild(menu); wrap.classList.add('open'); DDM = { menu: menu, wrap: wrap, sel: sel };
   }
   function enhance(scope) {
@@ -545,7 +556,7 @@
       var t = existing || c;
       if (!t) { t = { id: next('CAN'), stage: 'Screening', status: 'New', reason: '', statusDate: iso(today()), history: [], empId: '' }; DB.candidates.unshift(t); t.history.push({ date: iso(today()), text: 'Candidate added' }); }
       if (newApplication) { t.history.push({ date: iso(today()), text: 'New application created on the same profile (previous: ' + t.status + ')' }); t.status = 'New'; t.stage = 'Screening'; t.reason = ''; t.statusDate = iso(today()); }
-      Object.assign(t, { company: (vac(f.vacancy) || {}).company || f.company || t.company || '', first: f.first.trim(), last: f.last.trim(), dob: f.dob, vacancy: f.vacancy || null, cv: f.cv, cvStatus: f.cvStatus, phone: f.phone, email: f.email, education: f.education, exp: f.exp, relExp: f.relExp, source: f.source, notice: f.notice, curSal: f.curSal, expSal: f.expSal, offSal: f.offSal, salCur: f.salCur || t.salCur || 'USD', remarks: f.remarks });
+      Object.assign(t, { company: (vac(f.vacancy) || {}).company || f.company || t.company || '', first: f.first.trim(), last: f.last.trim(), dob: f.dob, vacancy: f.vacancy || null, cv: f.cv, cvStatus: f.cvStatus, phone: f.phone, email: f.email, education: f.education, exp: f.exp, relExp: f.relExp, source: f.source, referral: /^referr?al$/i.test(f.source || '') ? (f.referral == null ? t.referral || '' : f.referral.trim()) : '', notice: f.notice, curSal: f.curSal, expSal: f.expSal, offSal: f.offSal, salCur: f.salCur || t.salCur || 'USD', curCur: f.curCur || t.curCur || '', remarks: f.remarks });
       R.unlinked = !t.vacancy;
       audit((c ? 'Edited ' : 'Saved ') + t.id); closeOverlay(); closeModal(); rerender(); toast(c ? 'Candidate saved' : 'Candidate added');
       if (UI.candSaved) { var cb = UI.candSaved; UI.candSaved = null; cb(t); }
@@ -871,7 +882,7 @@
     }
     if (STAGES.indexOf(to) >= STAGES.indexOf('Contract signed')) {
       var k = cs.contract;
-      if (!k.start) miss.push('Contract start date'); if (!k.term) miss.push('Contract term'); if (!k.salary) miss.push('Salary'); if (k.paid === '' || k.paid == null) miss.push('Paid leave days'); if (k.unpaid === '' || k.unpaid == null) miss.push('Unpaid leave days'); if (!k.empSigned) miss.push('Employee signed on'); if (!k.coSigned) miss.push('Company signed on'); if (!k.copy) miss.push('Signed copy');
+      if (!k.term) miss.push('Contract term'); if (!k.salary) miss.push('Salary'); if (k.paid === '' || k.paid == null) miss.push('Paid leave days'); if (k.unpaid === '' || k.unpaid == null) miss.push('Unpaid leave days'); if (!k.empSigned) miss.push('Employee signed on'); if (!k.coSigned) miss.push('Company signed on'); if (!k.copy) miss.push('Signed copy');
     }
     if (STAGES.indexOf(to) >= STAGES.indexOf('Visa in process')) {
       if (!cs.visa.ref) miss.push('Visa / work permit application ref'); if (cs.visa.status === 'Not started') miss.push('Visa status must be Applied or Approved'); if (cs.visa.status === 'Rejected') miss.push('Visa was rejected');
@@ -921,7 +932,6 @@
       F('verOn', 'Verified on', 'date', true, function (cs) { return P(cs, 'Docs verified').verOn || iso(today()); }, function (cs, v) { P(cs, 'Docs verified').verOn = v; })
     ] },
     'Contract signed': { sub: 'Contract terms, salary and both signatures', fields: [
-      F('start', 'Contract start date', 'date', true, function (cs) { return cs.contract.start; }, function (cs, v) { cs.contract.start = v; }),
       F('term', 'Contract term (months)', 'number', true, function (cs) { return cs.contract.term; }, function (cs, v) { cs.contract.term = v; }),
       F('salary', 'Salary (USD)', 'number', true, function (cs) { return cs.contract.salary; }, function (cs, v) { cs.contract.salary = v; }),
       F('probation', 'Probation (months)', 'number', false, function (cs) { return cs.contract.probation; }, function (cs, v) { cs.contract.probation = v; }),
@@ -1125,7 +1135,7 @@
     }
     if (t === 'contract') {
       var k = cs.contract;
-      return '<div class="hx-grid3">' + field('Contract start date', inp('start', k.start, 'date'), true) + field('Contract term (months)', inp('term', k.term, 'number'), true) + field('Probation period (months)', inp('probation', k.probation, 'number')) + '</div>' +
+      return '<div class="hx-grid3">' + field('Contract term (months)', inp('term', k.term, 'number'), true) + field('Probation period (months)', inp('probation', k.probation, 'number')) + '</div>' +
         '<div class="hx-grid3">' + field('Salary (USD) – restricted', inp('salary', k.salary, 'number'), true) + field('Paid leave days', inp('paid', k.paid, 'number'), true) + field('Unpaid leave days', inp('unpaid', k.unpaid, 'number'), true) + '</div>' +
         field('Benefits', '<div class="hx-row">' + ['Housing', 'Medical', 'Travel', 'Mobile', 'Meals'].map(function (bn) { return '<label class="hx-check"><input type="checkbox" data-ben value="' + bn + '"' + (k.benefits.indexOf(bn) >= 0 ? ' checked' : '') + '> ' + bn + '</label>'; }).join('') + '</div>', false, 'Linked to the Loans & Benefits route') +
         '<div class="hx-grid3">' + field('Employee signed on', inp('empSigned', k.empSigned, 'date'), true) + field('Company signed on', inp('coSigned', k.coSigned, 'date'), true) + field('Signed copy', fileInp('copy', k.copy), true) + '</div>' +
@@ -1171,9 +1181,9 @@
   ACTIONS.docUpload = function (b) { var cs = curCase(); var p = document.createElement('input'); p.type = 'file'; p.onchange = function () { if (!p.files[0]) return; var d = cs.docs[+b.dataset.i]; d.file = p.files[0].name; if (d.status === 'Pending') d.status = 'Received'; save(); render(); caseView(cs.id, 'docs'); toast('File attached'); }; p.click(); };
   ACTIONS.contractSave = function () {
     var cs = curCase(); var f = formData(OV.querySelector('.hx-drawer-b')); clearErr(OV); var ok = true;
-    [['start', 'Contract start date'], ['term', 'Contract term (months)'], ['salary', 'Salary (USD) – restricted'], ['paid', 'Paid leave days'], ['unpaid', 'Unpaid leave days'], ['empSigned', 'Employee signed on'], ['coSigned', 'Company signed on'], ['copy', 'Signed copy']].forEach(function (p) { if (!String(f[p[0]] || '').trim()) { setErr(OV, p[1], 'Required'); ok = false; } });
+    [['term', 'Contract term (months)'], ['salary', 'Salary (USD) – restricted'], ['paid', 'Paid leave days'], ['unpaid', 'Unpaid leave days'], ['empSigned', 'Employee signed on'], ['coSigned', 'Company signed on'], ['copy', 'Signed copy']].forEach(function (p) { if (!String(f[p[0]] || '').trim()) { setErr(OV, p[1], 'Required'); ok = false; } });
     var ben = Array.prototype.map.call(OV.querySelectorAll('[data-ben]:checked'), function (x) { return x.value; });
-    Object.assign(cs.contract, { start: f.start, term: f.term, salary: f.salary, paid: f.paid, unpaid: f.unpaid, probation: f.probation, empSigned: f.empSigned, coSigned: f.coSigned, copy: f.copy, benefits: ben });
+    Object.assign(cs.contract, { term: f.term, salary: f.salary, paid: f.paid, unpaid: f.unpaid, probation: f.probation, empSigned: f.empSigned, coSigned: f.coSigned, copy: f.copy, benefits: ben });
     save(); render(); caseView(cs.id, 'contract');
     toast(ok ? 'Contract saved' : 'Saved as draft. Fill the required fields to move to Contract signed.', !ok);
   };
@@ -1193,7 +1203,7 @@
     audit('Visa and booking saved ' + cs.id); save(); render(); caseView(cs.id, 'visa'); toast('Visa and booking saved');
   };
   ACTIONS.expAdd = function () {
-    modal('Add expense', '<div class="hx-grid2">' + field('Expense type', sel('type', ['Visa', 'Ticket', 'Housing', 'Other'], '', 'Select'), true) + field('Paid by', sel('paidBy', ['Company', 'Employee'], 'Company'), true) + '</div><div class="hx-grid2">' + field('Amount', inp('amount', '', 'number'), true) + field('Currency', sel('currency', ['USD', 'LRD'], 'USD')) + '</div>' + field('Receipt', fileInp('receipt', ''), true) + field('Refund / credit', inp('refund', '0', 'number')), '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Add expense</button>');
+    modal('Add expense', '<div class="hx-grid2">' + field('Expense type', sel('type', ['Visa', 'Ticket', 'Housing', 'Other'], '', 'Select'), true) + field('Paid by', sel('paidBy', ['Company', 'Employee'], 'Company'), true) + '</div><div class="hx-grid2">' + field('Amount', inp('amount', '', 'number'), true) + field('Currency', sel('currency', ['USD', 'INR'], 'USD')) + '</div>' + field('Receipt', fileInp('receipt', ''), true) + field('Refund / credit', inp('refund', '0', 'number')), '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">Add expense</button>');
     UI.mok = function () { var f = formData(MD.querySelector('.hx-modal')); clearErr(MD); var ok = true; if (!f.type) { setErr(MD, 'Expense type', 'Required'); ok = false; } if (!(+f.amount > 0)) { setErr(MD, 'Amount', 'Enter an amount'); ok = false; } if (!f.receipt) { setErr(MD, 'Receipt', 'Upload the receipt'); ok = false; } if (+f.refund > +f.amount) { setErr(MD, 'Refund / credit', 'Cannot exceed the amount'); ok = false; } if (!ok) return false; var cs = curCase(); cs.expenses.push({ id: next('EXP'), type: f.type, amount: +f.amount, currency: f.currency, paidBy: f.paidBy, receipt: f.receipt, approval: 'Pending', refund: +f.refund || 0 }); save(); render(); caseView(cs.id, 'expenses'); toast('Expense added'); };
   };
   ACTIONS.arrSave = function () {
@@ -1318,7 +1328,7 @@
       ],
       grades: { grades: M.grades.slice(), designations: ['Site Engineer', 'Accountant', 'Mechanic', 'Electrical Engineer', 'HR Assistant', 'Driver', 'Welder'], cycle: 'Annual (Jan–Dec)', scale: '1–5', weighting: '50% operational / 50% functional', reviewers: 'Operational + functional manager' },
       leave: { types: [['Annual', 'Paid'], ['Home leave', 'Paid'], ['Sick', 'Paid'], ['Unpaid', 'Unpaid'], ['Compassionate', 'Paid']], codes: 'P, A, L, WO, H', weeklyOff: 'Sunday', entitlement: 'From contract (paid and unpaid days)' },
-      payroll: { earnings: 'Basic, Transport, Overtime, Leave encashment', deductions: 'Income tax, NASSCORP, Union dues, Loan, Advance, Asset recovery, Mobile', rate: 'LRD 192.50 per USD', cycle: 'Quarterly (monthly calculation)', tally: 'Employee ledger by Employee ID' },
+      payroll: { earnings: 'Basic, Transport, Overtime, Leave encashment', deductions: 'Income tax, NASSCORP, Union dues, Loan, Advance, Asset recovery, Mobile', rate: 'INR 92.90 per USD', cycle: 'Quarterly (monthly calculation)', tally: 'Employee ledger by Employee ID' },
       assets: { types: { Movable: ['Laptop', 'Phone', 'Vehicle', 'Furniture', 'Bed', 'Tools', 'Equipment'], Immovable: ['Building', 'Unit / Room', 'Fixed installation (AC, generator)', 'Land'] }, conditions: ['New', 'Good', 'Fair', 'Damaged'], approvalLimit: 500, overrunPct: 20, replacePct: 60, depreciation: 'Finance book value', sharedDamage: 'Equal split; HR can override with reason and approval' },
       masking: [['Bank account', true, 'Finance & Payroll'], ['Passport number', true, 'HR & Admin, Permits team'], ['Salary', true, 'Finance & Payroll, Management']]
     };
@@ -1709,7 +1719,7 @@
   };
   ACTIONS.expNew = function () {
     var body = '<div class="hx-grid2">' + field('Employee / candidate', sel('who', empOpts().concat(DB.candidates.filter(function (c) { return c.status === 'Selected'; }).map(function (c) { return [c.id, cname(c) + ' (candidate)']; })), '', 'Select'), true) + field('Linked record', sel('linked', ['Leave', 'Return exception', 'Asset', 'Exit case'].concat(DB.cases.map(function (c) { return 'Onboarding case · ' + c.id; })), '', 'None')) + '</div>' +
-      '<div class="hx-grid3">' + field('Expense type', sel('type', ['Visa', 'Ticket', 'Housing', 'Medical', 'Asset maintenance', 'Mobile', 'Other'], '', 'Select'), true) + field('Amount', inp('amount', '', 'number', 'data-inp="expNet"'), true) + field('Currency', sel('currency', ['USD', 'LRD'], 'USD')) + '</div>' +
+      '<div class="hx-grid3">' + field('Expense type', sel('type', ['Visa', 'Ticket', 'Housing', 'Medical', 'Asset maintenance', 'Mobile', 'Other'], '', 'Select'), true) + field('Amount', inp('amount', '', 'number', 'data-inp="expNet"'), true) + field('Currency', sel('currency', ['USD', 'INR'], 'USD')) + '</div>' +
       '<div class="hx-grid3">' + field('Covered by', sel('covered', ['Company', 'Employee', 'Split'], 'Company'), true) + field('Refund / credit', inp('refund', '0', 'number', 'data-inp="expNet"')) + field('Net outstanding', '<input class="hx-input" id="hx-net" readonly value="0">') + '</div>' + field('Receipt / invoice', fileInp('receipt', ''), true);
     drawer('New expense', 'Admin Expenses', body, '<button class="hx-btn" data-act="close">Cancel</button><button class="hx-btn pri" data-act="expSave">Save expense</button>');
   };

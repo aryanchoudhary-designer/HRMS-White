@@ -7,7 +7,7 @@
   var A = K.ACTIONS, I = K.INPUTS, esc = K.esc;
   function q(r, s) { return r ? r.querySelector(s) : null; }
   function qa(r, s) { return r ? [].slice.call(r.querySelectorAll(s)) : []; }
-  var PAGES = window.HXPAGES = window.HXPAGES || {};
+  var PAGES = window.HXPAGES = window.HXPAGES || {}; window.HXCALDATA = CD;
 
   /* ---------- shared helpers ---------- */
   var SV = function (d, w) { return '<svg width="' + (w || 16) + '" height="' + (w || 16) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; };

@@ -13,6 +13,7 @@
   var P = {
     eye: 'M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', edit: 'M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4', move: 'M4 8h15l-4-4M20 16H5l4 4', pause: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10 9v6M14 9v6',
     end: 'M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM3 20c.500-3.500 3.500-5 7-5 1 0 2 .1 2.800.4M16 16l5 5M21 16l-5 5', bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', out: 'M12 15V4M8 8l4-4 4 4M5 14v5h14v-5', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 20c.600-3.500 3.500-5 7-5s6.400 1.500 7 5',
+    play: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10.500 9v6l4.500-3-4.500-3Z', undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H8',
     slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6', pay: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', up: 'M12 16V5M8 9l4-4 4 4M4 19h16', cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', done: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8.500 12.200l2.400 2.400 4.600-4.900', star: 'm12 4 2.500 5.100 5.500.8-4 3.900.9 5.500-4.900-2.600-4.900 2.600.9-5.500-4-3.900 5.500-.8L12 4Z', rise: 'M4 17l6-6 4 4 6-8M15 7h5v5', more: 'M12 5.500v.01M12 12v.01M12 18.500v.01', off: 'M4 6h16v14H4zM4 10h16M9 13l6 5M15 13l-6 5'
   };
   function ic(k) { return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (k === 'more' ? 3 : 1.7) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + P[k] + '"/></svg>'; }
@@ -29,8 +30,10 @@
     rows.forEach(function (x, i) { if (x.checked) on.push({ box: x, i: i, id: rowId(x) }); });
     return { head: head, rows: rows, on: on, n: on.length };
   }
+  /* lists of the added pages: Salary Increment & Performance and Quarterly Payroll */
+  function own() { return (window.HXPAY && window.HXPAY.sel && window.HXPAY.sel()) || (window.HXPAYQ && window.HXPAYQ.sel && window.HXPAYQ.sel()) || null; }
   function clear() {
-    if (window.HXPAY && window.HXPAY.sel && window.HXPAY.sel()) return window.HXPAY.sel().clear();
+    var p = own(); if (p) return p.clear();
     var s = read(); if (!s) return; s.head.click();
     setTimeout(function () { var a = read(); if (a && a.n) a.on.forEach(function (r) { r.box.click(); }); }, 60);
   }
@@ -68,7 +71,9 @@
     var u = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv' })), a = document.createElement('a'); a.href = u; a.download = name + '-' + K.iso(K.today()) + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
     K.toast(pl(rows.length - 1, 'row') + ' exported');
   }
-  function exp(name) { return function (s) { csv(rowsText(s), name); }; }
+  function out(rows, name) { if (window.HXEXP) window.HXEXP.open(rows, name); else csv(rows, name); }
+  function exp(name) { return function (s) { if (window.HXEXP) window.HXEXP.list(); else csv(rowsText(s), name); }; }
+  window.HXSELX = { read: read, text: rowsText, csv: csv };
 
   /* ---------- the same change for many records: one form, then one request each, and a list of those that failed ---------- */
   function names(s) { var t = rowsText(s), i = Math.max(0, t[0].findIndex(function (h) { return /name|^date$/i.test(h) && !/^date/i.test(h); })); return s.on.map(function (r, k) { return { id: r.id, name: t[k + 1][i] || 'Row ' + (r.i + 1) }; }); }
@@ -132,7 +137,7 @@
       return ['employee', [{ ic: 'eye', t: 'View', one: true, fn: function (s) { location.hash = '#/employees/' + s.on[0].id; } }, rowBtns().length ? one('more', 'More actions', '') : null, { ic: 'out', t: 'Export', fn: exp(n.toLowerCase().replace(/\W+/g, '-')) }].filter(Boolean)];
     }
     if (/^#\/payroll\/?(\?|$)/.test(h)) {
-      if (/settlement/.test(lb)) { var a = tab(['Pending', 'Locked', 'Run', 'Paid']), M = { Pending: ['lock', 'Lock', /^Lock$/], Locked: ['done', 'Run', /^Run( settlement)?$/], Run: ['pay', 'Pay', /^Pay$/] }[a], b0 = M && mainBtns().filter(function (x) { return M[2].test(txt(x)); }).pop(), four = M && a === 'Locked' ? mainBtns().filter(function (x) { return txt(x) === 'Run'; }).length > 1 : !!b0; return ['settlement', [one('eye', 'View details', 'View Details'), one('user', 'View profile', 'View Profile'), one('up', 'Upload document', 'Upload Document'), { ic: 'out', t: 'Export', fn: exp('settlements') }].concat(four ? [{ ic: M[0], t: M[1], fn: function () { var b = mainBtns().filter(function (x) { return M[2].test(txt(x)); }).pop(); if (b && !b.disabled) b.click(); else K.toast('This is not available for the ticked rows', true); } }] : [])]; }
+      if (/settlement/.test(lb)) { var a = tab(['Pending', 'Locked', 'Paid']), M = { Pending: ['lock', 'Lock', /^Lock$/], Locked: ['pay', 'Pay', /^Pay$/] }[a], b0 = M && mainBtns().filter(function (x) { return M[2].test(txt(x)); }).pop(), four = !!b0; return ['settlement', [one('eye', 'View details', 'View Details'), one('user', 'View profile', 'View Profile'), one('up', 'Upload document', 'Upload Document'), { ic: 'out', t: 'Export', fn: exp('settlements') }].concat(four ? [{ ic: M[0], t: M[1], fn: function () { var b = mainBtns().filter(function (x) { return M[2].test(txt(x)); }).pop(); if (b && !b.disabled) b.click(); else K.toast('This is not available for the ticked rows', true); } }] : [])]; }
       return ['employee', [one('eye', 'View details', 'View Details'), one('user', 'View profile', 'View Profile'), one('slip', 'Download payslip', 'Download Payslip'), { ic: 'out', t: 'Export payroll', fn: press(/^Export payroll/) }].concat(named(/^Pay$/) ? [{ ic: 'pay', t: 'Pay', fn: press(/^Pay$/) }] : [])];
     }
     if (/^#\/medical/.test(h)) return ['record', [one('eye', 'View details', 'View Details'), one('edit', 'Edit'), { ic: 'out', t: 'Export', fn: exp('medical-records') }, both('bin', 'Remove', viaMenu('Remove'), medDel, true)]];
@@ -146,8 +151,8 @@
 
   /* ---------- the bar ---------- */
   function draw() {
-    var s = null, k = null, p = window.HXPAY && window.HXPAY.sel && window.HXPAY.sel();
-    if (p) { s = p; k = ['employee', [{ ic: 'user', t: 'View profile', one: true, fn: p.view }, { ic: 'star', t: 'Performance review', fn: p.rev }, { ic: 'rise', t: 'Salary increment', fn: p.hike }, { ic: 'out', t: 'Export', fn: function () { csv(p.rows(), 'salaries'); } }].concat(p.wait ? [{ ic: 'bin', t: 'Delete scheduled increment', red: true, fn: p.drop }] : [])]; }
+    var s = null, k = null, p = own();
+    if (p) { s = p; k = p.acts ? ['employee', p.acts] : ['employee', [{ ic: 'user', t: 'View profile', one: true, fn: p.view }, { ic: 'star', t: 'Performance review', fn: p.rev }, { ic: 'rise', t: 'Salary increment', fn: p.hike }, { ic: 'out', t: 'Export', fn: function () { out(p.rows(), 'salaries'); } }].concat(p.wait ? [{ ic: 'bin', t: 'Delete scheduled increment', red: true, fn: p.drop }] : [])]; }
     else { s = read(); if (s && s.n) k = kind(s); }
     if (!s || !s.n || !k) { if (BAR) { BAR.remove(); BAR = null; SIG = ''; } return; }
     ACT = k[1]; var nav = q(document, '[aria-label="Primary navigation"]'), r = nav && nav.getBoundingClientRect(), bt = r && r.height ? innerHeight - r.top + 10 : 24, sig = JSON.stringify([s.n, k[0], bt, ACT.map(function (a) { return a.t; })]);
@@ -160,7 +165,7 @@
   }
   function click(e) {
     var b = e.target.closest('[data-k]'); if (!b || BUSY || b.getAttribute('aria-disabled')) return; if (b.dataset.k === 'x') return clear();
-    var p = window.HXPAY && window.HXPAY.sel && window.HXPAY.sel(), s = p || read(), a = ACT[+b.dataset.k]; if (s && s.n && a) try { a.fn(s); } catch (x) { console.error('[Selection bar]', x); K.toast('This could not be opened', true); }
+    var p = own(), s = p || read(), a = ACT[+b.dataset.k]; if (s && s.n && a) try { a.fn(s); } catch (x) { console.error('[Selection bar]', x); K.toast('This could not be opened', true); }
   }
   var T = 0; function soon() { if (!T) T = setTimeout(function () { T = 0; try { draw(); } catch (e) { console.error('[Selection bar]', e); } }, 70); }
   document.addEventListener('change', soon, true); window.addEventListener('hashchange', soon); window.addEventListener('resize', soon);

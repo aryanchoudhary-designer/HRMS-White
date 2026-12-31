@@ -44,6 +44,8 @@
 
 /* menus above the dock and never cut off */
 .hx-menu{z-index:2147482000!important}
+/* budget: the currency is picked at the end of the amount field */
+.hx .rec-cur{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 8px 0 12px;border:1px solid #dfe5f1;border-radius:999px;background:#fff;font:500 13px/18px Montserrat,sans-serif;color:#253555;cursor:pointer}.hx .rec-cur:hover{border-color:#9fb3d9}.hx .rec-cur:focus-visible{outline:2px solid #4672b1;outline-offset:1px}.hx .hx-flw:has(>.rec-cur) input{padding-right:84px}
 .rec-none2 [data-ux-fb],.rec-none2 [data-act="intNewFor"]{margin-top:12px}
 
 /* Decision and offer kanban */

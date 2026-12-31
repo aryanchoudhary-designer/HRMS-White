@@ -43,7 +43,7 @@
   function all() { return CB().items.filter(function (c) { return X.coOk(c.coOf); }).concat(fromHrms()); }
   function get(id) { return all().find(function (c) { return c.id === id; }); }
   function phone(c) { var p = (c.phones || [])[0]; return p ? ((p.code ? p.code + ' ' : '') + p.num) : ''; }
-  window.HXCB = { people: function () { return CB().items.map(function (c) { return { id: c.id, name: c.name, sub: c.type, company: c.company }; }); } };
+  window.HXCB = { all: function () { return all(); }, people: function () { return CB().items.map(function (c) { return { id: c.id, name: c.name, sub: c.type, company: c.company }; }); } };
 
   var S = { cat: '', q: '', view: 'list', fav: false, sort: 'az', sel: '', tab: 'det', f: { company: [], country: [], owner: [] } };
   function list() {
@@ -231,9 +231,7 @@
   A.cbExport = function () {
     var l = list(); if (!l.length) { K.toast('No contacts to export', true); return; }
     var rows = [COLS].concat(l.map(function (c) { var a = (c.addrs || [])[0] || {}; return [c.type, c.name, c.foreign, c.company, c.job, phone(c), ((c.emails || [])[0] || {}).v, a.addr, a.country, a.lat, a.lng, c.note]; }));
-    var blob = new Blob(['\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' }), u = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = u; a.download = 'Contacts ' + (S.cat || 'All') + ' ' + X.today() + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 2000);
-    K.toast(l.length + ' contact' + (l.length === 1 ? '' : 's') + ' exported');
+    if (window.HXEXP) window.HXEXP.open(rows, 'Contacts-' + (S.cat || 'All'));
   };
   function parseCsv(t) {
     var out = [], row = [], cell = '', qd = false;

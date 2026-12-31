@@ -22,13 +22,14 @@
     var p = phone(n); if (!p) return {}; var r = {}, m = [['+231', 'Liberia'], ['+971', 'UAE'], ['+973', 'Bahrain'], ['+91', 'India'], ['+1', 'Canada']].find(function (x) { return p.indexOf(x[0]) === 0; });
     r[key.num] = m ? p.slice(m[0].length) : p; if (m) { r[key.ext] = m[0]; r[key.ext + 'CountryName'] = m[1]; } return r;
   }
-  var EMPTY = { newEmployeeId: '', oldEmployeeId: '', photo: null, firstName: '', middleName: '', lastName: '', dateOfBirth: null, email: '', contact: '', companyId: '',
+  var EMPTY = { newEmployeeId: '', oldEmployeeId: '', photo: null, firstName: '', middleName: '', lastName: '', dateOfBirth: null, email: '', contact: '', localNo: '', companyId: '',
     workerCategoryId: '', branchId: '', departmentId: '', subId: '', positionId: '', dateOfJoining: null, employmentDate: null,
     gender: '', nationality: '', countryOfOrigin: '', religion: '', maritalStatus: '', previousEmployer: '', qualification: '', resume: null, employmentForm: null, medicalCertificate: null, residentialAddress: '',
     docs: [], spouseName: '', spouseMobile: '', fatherName: '', motherName: '', emName: '', emRelation: '', emNumber: '' };
   function opt(v, l) { return { _id: v, value: v, label: l || v }; }
   var RELATIONS = ['Mother', 'Father', 'Spouse', 'Brother', 'Sister', 'Son', 'Daughter', 'Other'].map(function (x) { return opt(x); });
-  var REQUIRED = ['companyId', 'firstName', 'middleName', 'lastName', 'dateOfBirth', 'contact', 'newEmployeeId', 'workerCategoryId', 'branchId', 'departmentId', 'positionId', 'dateOfJoining'];
+  var NATIONS = ['Liberian', 'Ghanaian', 'Sierra Leonean', 'Guinean', 'Indian', 'Nigerian', 'Ivorian', 'Lebanese', 'Pakistani', 'Bangladeshi', 'Nepali', 'Sri Lankan', 'Filipino', 'Chinese', 'Egyptian', 'Kenyan', 'South African', 'Turkish', 'British', 'American', 'Other'].map(function (x) { return opt(x); });
+  var REQUIRED = ['companyId', 'firstName', 'dateOfBirth', 'contact', 'newEmployeeId', 'workerCategoryId', 'branchId', 'departmentId', 'positionId', 'dateOfJoining'];
 
   function check(f, src, cand) {
     var e = {}, now = new Date(), today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
@@ -36,6 +37,7 @@
     if (!src) e.source = 'Required';
     if (src === 'joined' && !cand) e.candidate = 'Choose a joined candidate';
     if (f.contact && !/^\+?\d{7,15}$/.test(phone(f.contact))) e.contact = 'Enter a valid number';
+    if (f.localNo && !/^\+?\d{6,15}$/.test(phone(f.localNo))) e.localNo = 'Enter a valid number';
     if (f.dateOfBirth && f.dateOfBirth >= today) e.dateOfBirth = 'Must be a past date';
     return e;
   }
@@ -121,6 +123,8 @@
           var id = res && res.personId; if (!id) throw new Error('The employee could not be created');
           if (cand) { var l = read(LINKS, {}); l[cand.id] = id; write(LINKS, l); }
           var m = /^EMP-(\d+)$/.exec(f.newEmployeeId.trim()); if (src === 'manual' && m && +m[1] > 1000) write(SEQ, Math.max(+m[1], +read(SEQ, 1000)));
+          /* what the employee record itself has no place for: shown in the employee's View details */
+          if (window.HXMORE) { var bk = (cand && (cand.cs.arrival || {}).bank) || {}; window.HXMORE.set(id, clean({ localNo: phone(f.localNo), country: cand ? (cand.cs.country || cand.c.country || '') : '', status: 'Active', bankHolder: bk.name && cand.c.legal ? cand.c.legal : '', bankName: bk.name || '', bankAcc: bk.acc || '', bankAddr: bk.branch || '' })); }
           var fail = [];
           async function part(name, fn) { try { await fn(); } catch (x) { fail.push(name + ' (' + why(x) + ')'); } }
           async function up(file, purpose) { return file ? (await L.upload({ file: file, purpose: purpose, entityId: id })).storageUploadId : ''; }
@@ -146,7 +150,7 @@
       }
 
       var gs = R.useState(false), gone = gs[0], setGone = gs[1], ks2 = R.useState('manual'), kind = ks2[0], setKind = ks2[1];
-      var dirty = !!(candId || f.firstName || f.middleName || f.lastName || f.contact || f.email || f.dateOfBirth), lo = L.useForm({ open: open, isDirty: dirty, onClose: p.onClose, overlayId: p.overlayId, onSubmit: next, busy: busy });
+      var dirty = !!(candId || f.photo || f.firstName || f.middleName || f.lastName || f.contact || f.email || f.dateOfBirth), lo = L.useForm({ open: open, isDirty: dirty, onClose: p.onClose, overlayId: p.overlayId, onSubmit: next, busy: busy });
       function msg(k) { return err[k] ? { isError: true, errorMessage: err[k], clearErrorOnChange: false } : {}; }
       function text(k, label, more) { return h(L.Input, Object.assign({ label: label, value: f[k], onChange: function (e) { var o = {}; o[k] = e.target.value; put(o); }, containerWidth: 'full', size: 'md', isDisabled: busy }, msg(k), more)); }
       function select(k, label, options, more) { return h(L.Select, Object.assign({ label: label, options: options, value: f[k] || '', size: 'md', containerWidth: 'full', menuZIndex: MENU_Z, isDisabled: busy, onChange: function (v) { if (v) { var o = {}; o[k] = v; put(o); } } }, msg(k), more)); }
@@ -156,14 +160,29 @@
       function btn(label, variant, onClick, more) { return h(L.Button, Object.assign({ type: 'button', variant: variant, size: 'md', label: label, onClick: onClick }, more)); }
       function lists(l) { return l.error ? note(l.error) : null; }
 
+      /* photo: a file, or taken with the camera; both go through the app's crop window */
+      var cam = R.useState(false), camOn = cam[0], setCam = cam[1], sh = R.useRef(null), rs = R.useState(false), camOk = rs[0], setCamOk = rs[1], cr = R.useState(false), cropping = cr[0], setCropping = cr[1], pe = R.useState(''), photoErr = pe[0], setPhotoErr = pe[1];
+      var onShutter = R.useCallback(function (fn) { sh.current = fn; setCamOk(fn !== null); }, []);
+      function pickPhoto(file) {
+        setCam(false); setPhotoErr(''); if (!file) { put({ photo: null }); return; } if (!/^image\/(jpe?g|png|webp)$/.test(file.type)) return setPhotoErr('Only .jpg, .jpeg, .png and .webp images are allowed.'); if (file.size > 10 * 1048576) return setPhotoErr('The photo must be 10 MB or smaller.');
+        var rd = new FileReader(); rd.onload = function () { setCropping(true); L.crop({ imageSrc: rd.result, fileName: file.name, onApply: function (x) { put({ photo: x }); }, onClosed: function () { setCropping(false); } }); }; rd.onerror = function () { setPhotoErr('The photo could not be read. Try again.'); }; rd.readAsDataURL(file);
+      }
+      function photoRow() {
+        return h('div', { className: 'flex items-start gap-2' }, h('div', { className: 'min-w-0 flex-1' }, h(L.File, { label: 'Photo', value: f.photo, fileName: f.photo ? f.photo.name : null, accept: '.jpg,.jpeg,.png,.webp', containerWidth: 'full', size: 'md', isDisabled: busy, isError: !!photoErr, errorMessage: photoErr || undefined, clearErrorOnChange: false, onChange: pickPhoto })),
+          h('button', { type: 'button', disabled: busy, onClick: function () { setPhotoErr(''); setCam(true); }, 'aria-label': 'Take photo', title: 'Take photo', className: 'flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-2xl border-0 bg-bg-primary bg-color-primary-50 text-color-primary-900 transition-colors hover:bg-color-primary-100', dangerouslySetInnerHTML: { __html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.500-2.500h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.500"/></svg>' } }));
+      }
+
       /* Add stays off until every required field is filled */
       var ready = !!src && !(src === 'joined' && !cand) && REQUIRED.every(function (k) { return String(f[k] || '').trim(); });
       var body = [
         src === 'joined' ? h(L.Select, Object.assign({ key: 'c', label: 'Joined Candidate*', options: list.map(function (x) { return opt(x.id, x.c.first + ' ' + x.c.last + (x.v.position ? ' - ' + x.v.position : '')); }), value: candId, size: 'md', containerWidth: 'full', menuZIndex: MENU_Z, isDisabled: busy, onChange: chooseCand }, msg('candidate'))) : null,
         src === 'manual' || cand ? h(R.Fragment, { key: 'f' },
-          two(text('firstName', 'First Name*'), text('middleName', 'Middle Name*')),
-          two(text('lastName', 'Last Name*'), date('dateOfBirth', 'Date Of Birth*')),
-          two(text('contact', 'Contact Number*', { type: 'phone', maxLength: 15 }), text('newEmployeeId', 'Employee ID*')),
+          text('newEmployeeId', 'Employee ID*'),
+          photoRow(),
+          two(text('firstName', 'First Name*'), text('middleName', 'Middle Name')),
+          two(text('lastName', 'Last Name'), date('dateOfBirth', 'Date Of Birth*')),
+          select('nationality', 'Nationality', NATIONS),
+          two(text('contact', 'Contact Number*', { type: 'phone', maxLength: 15 }), text('localNo', 'Local Number', { type: 'phone', maxLength: 15 })),
           select('companyId', 'Company*', cos, { isLoading: coLoad, itemLoading: coLoad, onChange: setCompany }),
           select('branchId', 'Site / Plant*', branches.list, { isDisabled: busy || !co, onChange: function (v) { if (v && v !== f.branchId) put({ branchId: v, departmentId: '', subId: '', positionId: '' }); } }),
           two(select('departmentId', 'Department*', depts.list, { isDisabled: busy || !f.branchId, onChange: function (v) { if (v && v !== f.departmentId) put({ departmentId: v, subId: '', positionId: '' }); } }),
@@ -185,7 +204,11 @@
           return h('label', { key: x[0], className: 'em-t' + (kind === x[0] ? ' on' : '') + (off ? ' off' : '') }, h('input', { type: 'radio', name: 'em-kind', value: x[0], checked: kind === x[0], disabled: off, onChange: function () { setKind(x[0]); } }), h('span', null, h('b', null, x[1]), h('small', null, x[2])));
         })));
 
-      return h(L.Dialog, Object.assign({}, L.layer(p), { open: lo.formOpen, title: 'Add Employee', width: '480px', backdrop: 'dim', loading: busy, onClose: lo.requestClose, submitOnEnter: false,
+      if (camOn) return h(L.Dialog, Object.assign({}, L.layer(p), { open: lo.formOpen, title: 'Add Employee', width: '480px', backdrop: 'dim', onClose: function () { setCam(false); }, submitOnEnter: false,
+        footer: h('div', { className: 'flex w-full items-center justify-center gap-3' }, btn('Back', 'secondary', function () { setCam(false); }), btn('Capture', 'primary', function () { if (sh.current) sh.current(); }, { disabled: !camOk })) }),
+        h(L.Camera, { kind: 'photo', onCaptured: pickPhoto, onShutterChange: onShutter }));
+
+      return h(L.Dialog, Object.assign({}, L.layer(p), { open: lo.formOpen && !cropping, title: 'Add Employee', width: '480px', backdrop: 'dim', loading: busy, onClose: lo.requestClose, submitOnEnter: false,
         footer: h('div', { className: 'flex w-full items-center justify-center gap-3' },
           btn('Back', 'secondary', function () { setErr({}); setGone(false); }, { disabled: busy }),
           btn('Add', 'primary', function () { next(); }, { disabled: busy || !ready, loading: busy })) }),

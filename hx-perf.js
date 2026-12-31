@@ -81,7 +81,7 @@
     var to = due && h ? h.to : from; if (due || (h && was)) r.now = to; keep(); PAY[w.pid] = to;
     window.HXPAY.set(w.pid, to).then(function () { draw(); }, function (e) { K.toast('The salary in Payroll was not changed: ' + (e && e.message || e), true); });
   }
-  window.HXPERFX = { all: function () { return ST; }, keep: keep, crit: CRIT, word: WORD, tone: tone, rec: function (pid) { return ST[pid] || (ST[pid] = { base: '', reviews: [], hikes: [] }); }, seen: function (pid, v) { PAY[pid] = v; } };
+  window.HXPERFX = { get plan() { return PLAN0; }, all: function () { return ST; }, keep: keep, crit: CRIT, word: WORD, tone: tone, rec: function (pid) { return ST[pid] || (ST[pid] = { base: '', reviews: [], hikes: [] }); }, seen: function (pid, v) { PAY[pid] = v; } };
   function draw() { if (P.el) { P.el.innerHTML = P.kind === 'orient' ? orientPanel() : panel(); } }
 
   /* ---------- the salary increment part, used by both forms ---------- */
@@ -205,9 +205,9 @@
   }
   function orientPanel() {
     var w = who(); if (!w) return '<div class="hx-sec-h"><p class="hx-sec-t">Orientation plan</p></div><div class="hx-sec-b"><p class="cpx-none">Open an employee first.</p></div>';
-    var o = planOf(w), cs = o.cs, v = cs ? K.caseVac(cs) : {};
+    var o = planOf(w), cs = o.cs, em = (K.DB.employees || []).find(function (x) { return x.pid && x.pid === w.pid; }) || {}, v = cs ? K.caseVac(cs) : { site: em.site, dept: em.dept, position: em.designation };
     function dd(day) { var n = parseInt(String(day).replace(/\D/g, ''), 10); return o.start && n ? fmt(shift(o.start, n - 1)) : '-'; }
-    var kv = [['Name', w.name || (o.c && K.cname(o.c))], ['Employee ID', w.id || (o.c && o.c.empId)], ['Site', (cs && cs.arrival.site) || v.site], ['Department', v.dept], ['Sub-Department', v.position], ['Reporting manager', o.manager], ['Starts on', o.start ? fmt(o.start) : ''], ['Meeting place', o.venue]];
+    var kv = [['Name', w.name || (o.c && K.cname(o.c))], ['Employee ID', em.id || w.id || (o.c && o.c.empId)], ['Site', (cs && cs.arrival.site) || v.site], ['Department', v.dept], ['Sub-Department', v.position], ['Reporting manager', o.manager], ['Starts on', o.start ? fmt(o.start) : ''], ['Meeting place', o.venue]];
     return '<div class="hx-sec-h pf-h"><p class="hx-sec-t">Orientation plan</p><div class="pf-acts"><button type="button" class="hx-btn" data-pf="orPrint">Print</button><button type="button" class="hx-btn pri" data-pf="orEdit">Edit plan</button></div></div>' +
       '<div class="hx-sec-b pf-b">' + (cs ? '' : '<p class="hx-help or-note">This employee did not come through Onboarding. The plan below is the standard one; use Edit plan to set it for this employee.</p>') +
       '<div class="hx-kv">' + kv.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + esc(x[1] || '-') + '</b></div>'; }).join('') + '</div>' +

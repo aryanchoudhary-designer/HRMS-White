@@ -116394,10 +116394,12 @@ init_dirname();
 init_process2();
 var PAYROLL_CURRENCY = "USD";
 /* the currencies a salary can be kept in; add a code here and in window.HX_CURRENCIES (hx.js) to offer another */
-var PAYROLL_CURRENCIES = ["USD", "LRD"];
+var PAYROLL_CURRENCIES = ["USD", "INR"];
 var allowanceTotal = (list) => Math.round((Array.isArray(list) ? list : []).reduce((sum, row) => sum + (Number(row?.amount) || 0), 0) * 100) / 100;
 var currencyOf = (value) => PAYROLL_CURRENCIES.includes(value) ? value : PAYROLL_CURRENCY;
-var PAYROLL_DEFAULT_LRD_PER_USD = 173;
+var PAYROLL_DEFAULT_LRD_PER_USD = 92.9; /* rupees per US dollar: the second currency is INR, the names of the fields are older */
+/* the income tax slabs of Liberia are in Liberian dollars; this rate is used for the tax only and is never shown */
+var PAYROLL_TAX_LRD_PER_USD = 185.5;
 var PAYROLL_RUN_DAY = 3;
 var PAYROLL_MONEY_MAX = 999999999999999e-2;
 var PAYROLL_NSS_MAX_AGE_DEFAULT = 60;
@@ -118347,7 +118349,7 @@ var employeeSalaries = pgTable(
     ),
     check2(
       "employee_salaries_currency_check",
-      sql`${table.currency} in ('USD', 'LRD')`
+      sql`${table.currency} in ('USD', 'INR')`
     ),
     check2(
       "employee_salaries_transport_allowance_check",
@@ -120235,6 +120237,34 @@ var encodeCopySource = (bucket, key) => {
   const encodedKey = key.split("/").map((segment) => encodeURIComponent(segment)).join("/");
   return `${bucket}/${encodedKey}`;
 };
+/* This app runs in the browser, there is no S3: uploaded files are kept in the app's own database, in the table hx_objects */
+var hxObjects = {
+  seen: /* @__PURE__ */ new Map(),
+  made: null,
+  db() {
+    return this.made ??= globalThis.__hrmsPg.query("create table if not exists hx_objects (key text primary key, type text, data text not null, at timestamptz default now())").then(() => globalThis.__hrmsPg, (e) => { this.made = null; throw e; });
+  },
+  async put(key, type, data) {
+    await (await this.db()).query("insert into hx_objects (key, type, data) values ($1, $2, $3) on conflict (key) do update set type = excluded.type, data = excluded.data, at = now()", [key, type || "application/octet-stream", data]);
+    this.seen.set(key, { type: type || "application/octet-stream", data });
+  },
+  async get(key) {
+    if (this.seen.has(key)) return this.seen.get(key);
+    const r7 = await (await this.db()).query("select type, data from hx_objects where key = $1", [key]);
+    if (!r7.rows.length) throw Object.assign(new Error("Stored object was not found"), { name: "NotFound" });
+    this.seen.set(key, r7.rows[0]);
+    return r7.rows[0];
+  },
+  async url(key) {
+    try {
+      const f7 = await this.get(key);
+      return `data:${f7.type};base64,${f7.data}`;
+    } catch (e) {
+      if (e.name === "NotFound") return "";
+      throw e;
+    }
+  }
+};
 var S3StorageHandler = class {
   constructor() {
     this.client = null;
@@ -120263,6 +120293,7 @@ var S3StorageHandler = class {
     return this.client;
   }
   async putObject(key, body2, contentType, metadata2) {
+    return hxObjects.put(key, contentType, Buffer2.from(body2).toString("base64"));
     await this.s3().send(
       new PutObjectCommand({
         Bucket: this.bucket(),
@@ -120275,6 +120306,7 @@ var S3StorageHandler = class {
     );
   }
   async getObject(key) {
+    return Buffer2.from((await hxObjects.get(key)).data, "base64");
     const result = await this.s3().send(
       new GetObjectCommand({ Bucket: this.bucket(), Key: key })
     );
@@ -120288,6 +120320,8 @@ var S3StorageHandler = class {
     return Buffer2.from(await result.Body.transformToByteArray());
   }
   async headObject(key) {
+    const kept = await hxObjects.get(key);
+    return { sizeBytes: Math.floor(kept.data.length * 3 / 4), contentType: kept.type };
     const result = await this.s3().send(
       new HeadObjectCommand({ Bucket: this.bucket(), Key: key })
     );
@@ -120297,11 +120331,16 @@ var S3StorageHandler = class {
     };
   }
   async deleteObject(key) {
+    hxObjects.seen.delete(key);
+    await (await hxObjects.db()).query("delete from hx_objects where key = $1", [key]);
+    return;
     await this.s3().send(
       new DeleteObjectCommand({ Bucket: this.bucket(), Key: key })
     );
   }
   async copyObject(sourceKey, destinationKey) {
+    const kept = await hxObjects.get(sourceKey);
+    return hxObjects.put(destinationKey, kept.type, kept.data);
     await this.s3().send(
       new CopyObjectCommand({
         Bucket: this.bucket(),
@@ -120311,6 +120350,7 @@ var S3StorageHandler = class {
     );
   }
   async presignPut(input) {
+    return { url: `hx-object:${input.key}`, headers: input.contentType ? { "Content-Type": input.contentType } : {} };
     const metadata2 = input.metadata ?? {};
     const headers = {
       "Cache-Control": STORAGE_IMMUTABLE_CACHE_CONTROL
@@ -120341,6 +120381,7 @@ var S3StorageHandler = class {
     return { url: url2, headers };
   }
   async presignGet(input) {
+    return hxObjects.url(input.key);
     const fileName = input.fileName?.replace(/["\r\n]/g, "") || "download";
     return getSignedUrl(
       this.s3(),
@@ -120354,6 +120395,7 @@ var S3StorageHandler = class {
     );
   }
   async presignView(key, expiresInSeconds2) {
+    return hxObjects.url(key);
     return getSignedUrl(
       this.s3(),
       new GetObjectCommand({
@@ -129394,7 +129436,7 @@ var annualIncomeTaxLrd = (yearlyEarningLrd) => {
 };
 var splitNetPayable = (netPayable, lrdPerUsd, currency) => {
   const net2 = round2(netPayable);
-  if (currency === "LRD") return { usd: 0, lrd: net2 };
+  if (currency === "INR") return { usd: 0, lrd: net2 };
   if (!(net2 > 0)) return { usd: net2, lrd: 0 };
   const whole = Math.floor(net2 + 1e-9);
   const ones = whole % 10;
@@ -129404,9 +129446,9 @@ var splitNetPayable = (netPayable, lrdPerUsd, currency) => {
   return { usd: usd2, lrd: lrd2 };
 };
 var calculateEmployeePayroll = (input) => {
-  /* an LRD salary is taxed as it is; only other currencies go through the rate */
-  const inLrd = input.currency === "LRD";
-  const taxRate = inLrd ? 1 : input.lrdPerUsd;
+  /* the tax slabs are in Liberian dollars: a salary in rupees goes through the US dollar first */
+  const inLrd = input.currency === "INR";
+  const taxRate = inLrd ? PAYROLL_TAX_LRD_PER_USD / (input.lrdPerUsd > 0 ? input.lrdPerUsd : PAYROLL_DEFAULT_LRD_PER_USD) : PAYROLL_TAX_LRD_PER_USD;
   const hasSalary = input.basicSalary !== null && input.basicSalary > 0;
   const basicSalary = hasSalary ? input.basicSalary : 0;
   const transportAllowance = hasSalary ? round2(input.transport) : 0;
@@ -129430,9 +129472,10 @@ var calculateEmployeePayroll = (input) => {
     grossEarnings - absentDeduction - unpaidLeaveDeduction - shortageDeduction
   );
   const yearlyEarningLrd = round2(taxableEarnings * 12 * taxRate);
-  const incomeTax = round2(annualIncomeTaxLrd(yearlyEarningLrd) / 12 / taxRate);
-  const nssDeduction = input.nssDeductionEnabled && nssAgeApplies(input.dateOfBirth, input.periodEnd, input.nssMaxAge) ? round2(taxableEarnings * PAYROLL_NSS_RATE) : 0;
-  const unionDueDeduction = input.unionDueDeductionEnabled ? round2(basicSalary * PAYROLL_UNION_RATE) : 0;
+  /* income tax, NSS and union dues are not part of this payroll */
+  const incomeTax = 0;
+  const nssDeduction = 0;
+  const unionDueDeduction = 0;
   const totalDeduction = round2(
     absentDeduction + unpaidLeaveDeduction + shortageDeduction + incomeTax + nssDeduction + unionDueDeduction
   );
@@ -129480,7 +129523,7 @@ var calculateEmployeePayroll = (input) => {
     miscellaneousDeduction,
     totalOtherDeductions,
     netPayable,
-    currency: inLrd ? "LRD" : currencyOf(input.currency),
+    currency: inLrd ? "INR" : currencyOf(input.currency),
     netPayableUsd: inLrd ? 0 : netPayable,
     netPayableLrd: inLrd ? netPayable : 0
   };
@@ -134155,7 +134198,7 @@ var optionalBooleanQuery = external_exports.preprocess((value) => {
 }, external_exports.boolean().optional());
 var createEmployeeSchema = external_exports.object({
   firstName: external_exports.string().trim().min(1),
-  middleName: external_exports.string().trim().min(1),
+  middleName: external_exports.string().trim().default(""),
   lastName: external_exports.string().trim().min(1).optional(),
   dateOfBirth: isoDateSchema,
   email: external_exports.string().email().optional(),
@@ -134197,7 +134240,7 @@ var updateEmployeeIdentificationSchema = external_exports.object({
   oldEmployeeId: clearableString,
   newEmployeeId: external_exports.string().trim().min(1).optional(),
   firstName: external_exports.string().trim().min(1).optional(),
-  middleName: external_exports.string().trim().min(1).optional(),
+  middleName: external_exports.string().trim().optional(),
   lastName: clearableString,
   dateOfBirth: isoDateSchema.optional(),
   email: clearableEmail,
@@ -135631,7 +135674,7 @@ var createIdentityDocumentSchema = external_exports.object({
   documents: external_exports.array(
     external_exports.object({
       key: external_exports.string().trim().min(1),
-      number: external_exports.string().trim().min(1),
+      number: external_exports.string().trim().default(""),
       expiryDate: isoDateSchema.optional(),
       upload: uploadSchema
     })
@@ -135646,7 +135689,7 @@ var identityDocumentPersonIdParamsSchema = external_exports.object({
 var updateDocumentItemSchema = external_exports.object({
   id: uuidSchema,
   key: external_exports.string().trim().min(1).optional(),
-  number: external_exports.string().trim().min(1).optional(),
+  number: external_exports.string().trim().optional(),
   expiryDate: clearableIsoDate,
   upload: uploadSchema
 }).refine(
@@ -140273,7 +140316,7 @@ var createMedicalRecordCandidateSchema = statusWithReportRules(
   external_exports.object({
     status: external_exports.enum(MEDICAL_RECORD_STATUSES),
     firstName: external_exports.string().trim().min(1),
-    middleName: external_exports.string().trim().min(1),
+    middleName: external_exports.string().trim().default(""),
     lastName: external_exports.string().trim().min(1).optional(),
     dateOfBirth: isoDateSchema,
     email: external_exports.string().email().optional(),
@@ -140401,7 +140444,7 @@ var updateMedicalRecordEmployeeSchema = external_exports.object({
 var checkMedicalCandidateFeeSchema = external_exports.object({
   groupId: uuidSchema,
   firstName: external_exports.string().trim().min(1),
-  middleName: external_exports.string().trim().min(1),
+  middleName: external_exports.string().trim().default(""),
   dateOfBirth: isoDateSchema
 });
 var listAvailableCasualMedicalQuerySchema = listQuerySchema.pick({
@@ -145811,7 +145854,7 @@ var optionalText = external_exports.preprocess(
 );
 var createCasualPoolMemberSchema = external_exports.object({
   firstName: external_exports.string().trim().min(1, "First name is required"),
-  middleName: external_exports.string().trim().min(1, "Middle name is required"),
+  middleName: external_exports.string().trim().default(""),
   lastName: optionalText,
   dateOfBirth: isoDateSchema,
   email: external_exports.preprocess(blankToUndefined, emailSchema.optional()),
@@ -163291,8 +163334,8 @@ var columns = [
   { header: "Total Other Deductions", key: "totalOtherDeductions", width: 22 },
   { header: "Net Payable", key: "netPayable", width: 14 },
   { header: "Net Payable USD", key: "netPayableUsd", width: 16 },
-  { header: "Net Payable LRD", key: "netPayableLrd", width: 16 },
-  { header: "LRD per USD", key: "lrdPerUsd", width: 14 },
+  { header: "Net Payable INR", key: "netPayableLrd", width: 16 },
+  { header: "INR per USD", key: "lrdPerUsd", width: 14 },
   { header: "Currency", key: "currency", width: 12 },
   { header: "Status", key: "status", width: 18 },
   { header: "Payment Mode", key: "paymentMode", width: 16 },
@@ -163429,8 +163472,8 @@ var runColumns = [
   { header: "Total Other Deds", key: "totalOtherDeductions", width: 18 },
   { header: "Net Payable", key: "netPayable", width: 14 },
   { header: "Net Payable USD", key: "netPayableUsd", width: 16 },
-  { header: "Net Payable LRD", key: "netPayableLrd", width: 16 },
-  { header: "LRD Conversion", key: "lrdPerUsd", width: 16 },
+  { header: "Net Payable INR", key: "netPayableLrd", width: 16 },
+  { header: "INR Conversion", key: "lrdPerUsd", width: 16 },
   { header: "Payment Mode", key: "paymentMode", width: 16 },
   { header: "Status", key: "status", width: 18 }
 ];
@@ -163504,7 +163547,7 @@ var buildPayrollRunWorkbook = (rows) => writeSheet(
 // ../be/core/application/payroll/payrollRun.usecase.ts
 var exchangeRateOf = (lrdPerUsd) => ({
   baseCurrency: "USD",
-  quoteCurrency: "LRD",
+  quoteCurrency: "INR",
   lrdPerUsd
 });
 var lockView = (gate) => {
@@ -163552,7 +163595,7 @@ var emptySlip = () => ({
 });
 var shownPayable = (slip) => {
   if (!slip) return { netPayable: null, netPayableUsd: null, netPayableLrd: null };
-  if (slip.currency === "LRD" && slip.paymentMode) return { netPayable: slip.netPayable, netPayableUsd: null, netPayableLrd: slip.netPayable };
+  if (slip.currency === "INR" && slip.paymentMode) return { netPayable: slip.netPayable, netPayableUsd: null, netPayableLrd: slip.netPayable };
   if (slip.paymentMode === "cash") {
     return { netPayable: slip.netPayable, netPayableUsd: slip.netPayableUsd, netPayableLrd: slip.netPayableLrd };
   }
@@ -164013,11 +164056,11 @@ var RADIUS_CARD = 8;
 var RADIUS_BAND = 4;
 var usd = (value) => value === null ? "" : `USD ${value.toFixed(2)}`;
 var hours = (value) => value === null ? "" : `${value.toFixed(2)} Hr`;
-var lrd = (value) => value === null ? "" : `LRD ${value.toFixed(2)}`;
+var lrd = (value) => value === null ? "" : `INR ${value.toFixed(2)}`;
 var rateText = (value) => {
   if (value === null) return "";
   const amount = value.toFixed(4).replace(/\.?0+$/, "");
-  return `USD 1 = ${amount} LRD`;
+  return `USD 1 = ${amount} INR`;
 };
 var MONTHS2 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var dobText = (value) => {
@@ -164192,9 +164235,9 @@ var buildPayrollSlipPdf = async (slip, companyName) => {
       title: "Payment Information",
       rows: [
         ["Payable Currency", slip.payment.payableCurrency],
-        ...slip.payment.payableCurrency === "LRD" ? [] : [["Payable USD", usd(slip.payment.netPayableUsd)]],
-        ...slip.payment.payableLrd === null ? [] : [["Payable LRD", lrd(slip.payment.payableLrd)]],
-        ...slip.payment.payableCurrency === "LRD" ? [] : [["Conversion Rate", rateText(slip.payment.conversionRate)]],
+        ...slip.payment.payableCurrency === "INR" ? [] : [["Payable USD", usd(slip.payment.netPayableUsd)]],
+        ...slip.payment.payableLrd === null ? [] : [["Payable INR", lrd(slip.payment.payableLrd)]],
+        ...slip.payment.payableCurrency === "INR" ? [] : [["Conversion Rate", rateText(slip.payment.conversionRate)]],
         ["Orange Money", slip.payment.orangeMoney ?? ""]
       ]
     }
@@ -164750,7 +164793,7 @@ var emptyAmounts = {
   lrdPerUsd: null
 };
 var shownPayable2 = (slip) => {
-  if (slip.currency === "LRD" && slip.paymentMode) return { netPayable: slip.netPayable, netPayableUsd: null, netPayableLrd: slip.netPayable };
+  if (slip.currency === "INR" && slip.paymentMode) return { netPayable: slip.netPayable, netPayableUsd: null, netPayableLrd: slip.netPayable };
   if (slip.paymentMode === "cash") {
     return { netPayable: slip.netPayable, netPayableUsd: slip.netPayableUsd, netPayableLrd: slip.netPayableLrd };
   }
@@ -164920,9 +164963,9 @@ var buildPayrollSlip = (personId, year, month, source) => {
     } : { netEarnings: null, lessTotalOtherDeductions: null, netPayable: null },
     payment: {
       payableCurrency: currencyOf(run2?.currency ?? source.currency),
-      netPayableUsd: run2?.currency === "LRD" ? null : run2?.paymentMode === "online" ? run2.netPayable : run2?.paymentMode === "cash" ? run2.netPayableUsd : null,
-      payableLrd: run2?.currency === "LRD" && run2.paymentMode ? run2.netPayable : run2?.paymentMode === "cash" ? run2.payableLrd : null,
-      conversionRate: run2?.currency === "LRD" ? null : run2?.conversionRate ?? null,
+      netPayableUsd: run2?.currency === "INR" ? null : run2?.paymentMode === "online" ? run2.netPayable : run2?.paymentMode === "cash" ? run2.netPayableUsd : null,
+      payableLrd: run2?.currency === "INR" && run2.paymentMode ? run2.netPayable : run2?.paymentMode === "cash" ? run2.payableLrd : null,
+      conversionRate: run2?.currency === "INR" ? null : run2?.conversionRate ?? null,
       orangeMoney: run2?.paymentMode === "online" ? source.orangeMoney : null
     }
   };
@@ -164959,7 +165002,7 @@ var normalizePayrollDescription = (amount, description) => {
 // ../be/core/application/payroll/payroll.usecase.ts
 var exchangeRateView = (lrdPerUsd) => ({
   baseCurrency: "USD",
-  quoteCurrency: "LRD",
+  quoteCurrency: "INR",
   lrdPerUsd
 });
 var monthVisibleInPersonHistory = (year, month, today, hasRunSlip, finalSettlement) => {
@@ -165252,7 +165295,7 @@ var SetPayrollExchangeRateUseCase = class {
           action: "payroll.exchange_rate_set",
           entityType: "company_payroll_exchange_rate",
           entityId: saved.id,
-          payload: { baseCurrency: "USD", quoteCurrency: "LRD", changes }
+          payload: { baseCurrency: "USD", quoteCurrency: "INR", changes }
         });
       }
     }
@@ -166875,7 +166918,7 @@ var PayrollRepository = class {
       for (const row of stored) {
         const net2 = row.netPayable === null ? 0 : readPayrollMoney(row.netPayable);
         const rate = row.lrdPerUsd === null ? PAYROLL_DEFAULT_LRD_PER_USD : readPayrollRate(row.lrdPerUsd);
-        const amounts = input.paymentMode === "cash" ? splitNetPayable(net2, rate, row.currency) : row.currency === "LRD" ? { usd: 0, lrd: net2 } : { usd: net2, lrd: 0 };
+        const amounts = input.paymentMode === "cash" ? splitNetPayable(net2, rate, row.currency) : row.currency === "INR" ? { usd: 0, lrd: net2 } : { usd: net2, lrd: 0 };
         await tx.update(employeePayrolls).set({
           netPayableUsd: payrollMoney(amounts.usd),
           netPayableLrd: payrollMoney(amounts.lrd),
@@ -168691,8 +168734,8 @@ var withoutLoan = (amounts) => {
     loanEmi: 0,
     totalOtherDeductions: round25(amounts.totalOtherDeductions - amounts.loanEmi),
     netPayable,
-    netPayableUsd: amounts.currency === "LRD" ? 0 : netPayable,
-    netPayableLrd: amounts.currency === "LRD" ? netPayable : 0
+    netPayableUsd: amounts.currency === "INR" ? 0 : netPayable,
+    netPayableLrd: amounts.currency === "INR" ? netPayable : 0
   };
 };
 var withoutMedical = (amounts) => {
@@ -168703,8 +168746,8 @@ var withoutMedical = (amounts) => {
     medicalFee: 0,
     totalOtherDeductions: round25(amounts.totalOtherDeductions - amounts.medicalFee),
     netPayable,
-    netPayableUsd: amounts.currency === "LRD" ? 0 : netPayable,
-    netPayableLrd: amounts.currency === "LRD" ? netPayable : 0
+    netPayableUsd: amounts.currency === "INR" ? 0 : netPayable,
+    netPayableLrd: amounts.currency === "INR" ? netPayable : 0
   };
 };
 var sumPayroll = (rows) => {
@@ -168842,7 +168885,8 @@ var FinalSettlementRepository = class {
       const rows = await tx.select(headerSelect).from(finalSettlements).innerJoin(persons, eq(persons.id, finalSettlements.personId)).innerJoin(employmentContracts, eq(employmentContracts.id, finalSettlements.contractId)).innerJoin(branches, eq(branches.id, finalSettlements.branchId)).innerJoin(workerCategories, eq(workerCategories.id, finalSettlements.workerCategoryId)).where(
         and(
           eq(finalSettlements.companyId, companyId),
-          eq(finalSettlements.status, query.status),
+          /* there is no separate Run step: a settlement that was run but not paid stays with the locked ones */
+          query.status === "locked" ? inArray(finalSettlements.status, ["locked", "run"]) : eq(finalSettlements.status, query.status),
           query.branchId ? eq(finalSettlements.branchId, query.branchId) : void 0,
           query.workerCategoryId ? eq(finalSettlements.workerCategoryId, query.workerCategoryId) : void 0,
           cursor ? or2(
@@ -168955,6 +168999,7 @@ var FinalSettlementRepository = class {
         }
         await this.recordAnnualEncashment(tx, companyId, row.personId, row.lastWorkingDay, userId);
         await this.markMedicalPaid(tx, computed.medicalFeeId, now2);
+        await hxPayQ.closeAdvance(tx, companyId, row.personId);
         await this.markMonthsSettled(tx, companyId, row.personId, userId, computed.months, now2);
         const snapshot = {
           loanOutstanding: computed.loanOutstanding,
@@ -168980,6 +169025,9 @@ var FinalSettlementRepository = class {
     }, "Lock the full and final settlement before running it");
   }
   async pay(companyId, userId, selection, paymentMode) {
+    /* paying a locked settlement works it out for the last time first */
+    const locked = await db.select({ personId: finalSettlements.personId }).from(finalSettlements).where(and(eq(finalSettlements.companyId, companyId), eq(finalSettlements.status, "locked"), selection.isAllSelected ? void 0 : inArray(finalSettlements.personId, selection.personIds ?? [])));
+    if (locked.length > 0) await this.run(companyId, userId, { isAllSelected: false, personIds: locked.map((row) => row.personId) });
     return this.transition(companyId, selection, "run", async (tx, rows) => {
       const now2 = /* @__PURE__ */ new Date();
       await tx.update(finalSettlements).set({
@@ -169138,7 +169186,7 @@ var FinalSettlementRepository = class {
     if (!slip) return;
     const net2 = slip.netPayable === null ? 0 : Number(slip.netPayable);
     const rate = slip.lrdPerUsd === null ? PAYROLL_DEFAULT_LRD_PER_USD : readPayrollRate(slip.lrdPerUsd);
-    const payable = paymentMode === "cash" ? splitNetPayable(net2, rate, slip.currency) : slip.currency === "LRD" ? { usd: 0, lrd: net2 } : { usd: net2, lrd: 0 };
+    const payable = paymentMode === "cash" ? splitNetPayable(net2, rate, slip.currency) : slip.currency === "INR" ? { usd: 0, lrd: net2 } : { usd: net2, lrd: 0 };
     await tx.update(employeePayrolls).set({
       netPayableUsd: payrollMoney(payable.usd),
       netPayableLrd: payrollMoney(payable.lrd),
@@ -169436,6 +169484,13 @@ var FinalSettlementRepository = class {
       summed.loanEmi = loanOutstanding;
       summed.totalOtherDeductions = round25(summed.totalOtherDeductions + loanOutstanding);
       summed.netPayable = round25(summed.netPayable - loanOutstanding);
+    }
+    /* what is still open of the salary advances (quarterly payroll) is recovered here in full */
+    const advance = await hxPayQ.openAdvance(tx, companyId, personId);
+    if (advance > 0) {
+      summed.salaryAdvance = round25(summed.salaryAdvance + advance);
+      summed.totalOtherDeductions = round25(summed.totalOtherDeductions + advance);
+      summed.netPayable = round25(summed.netPayable - advance);
     }
     const encashment = await annualLeaveEncashment(tx, companyId, personId, lastWorkingDay);
     if (encashment.amount !== 0 || encashment.days !== 0) {
@@ -169781,6 +169836,7 @@ var finalSettlementDocumentSchema = external_exports.object({
 // ../be/modules/payroll/finalSettlement.routes.ts
 var router31 = (0, import_express31.Router)();
 var person = validate(finalSettlementPersonParamsSchema, "params");
+router31.use((req, res, next) => { hxPayQ.setup().then(() => next(), next); });
 router31.get("/", validate(finalSettlementListQuerySchema, "query"), listFinalSettlements);
 router31.post("/lock", validate(finalSettlementSelectionSchema), lockFinalSettlements);
 router31.post("/unlock", validate(finalSettlementSelectionSchema), unlockFinalSettlements);
@@ -169817,7 +169873,7 @@ router32.get("/overview", async (req, res, next) => {
         where e.company_id in (${list}) and e.starts_on <= current_date and (e.ended_at is null or e.ended_at >= current_date)
         order by e.company_id, e.person_id, e.starts_on desc, e.created_at desc
       )
-      select j.person_id as id, j.company_id, k.employee_code as code, p.first_name, p.middle_name, p.last_name, c.name as company, d.name as department, x.name as position,
+      select j.person_id as id, j.company_id, k.employee_code as code, p.first_name, p.middle_name, p.last_name, p.phone, p.email, (select b.name from branches b where b.id = j.branch_id) as site, c.name as company, d.name as department, x.name as position,
         (select sd.name from sub_departments sd where sd.id = x.sub_department_id) as sub, j.starts_on::text as since,
         s.basic_salary::float8 as basic, s.transport_allowance::float8 as transport, s.allowances, s.currency
       from job j
@@ -169890,12 +169946,14 @@ router32.get("/overview", async (req, res, next) => {
 /* many salaries in one go: all of them are saved, or none */
 router32.post("/salaries/bulk", validate(external_exports.strictObject({ items: external_exports.array(external_exports.strictObject({ personId: uuidSchema, companyId: uuidSchema, from: money4(0), to: money4(0).positive("The new salary must be greater than zero") })).min(1).max(1e3) })), async (req, res, next) => {
   try {
-    const ids = new Set(await ownCompanyIds(req)), user = userOf7(req), items = req.validatedBody.items;
+    await hxPayQ.setup(); const ids = new Set(await ownCompanyIds(req)), user = userOf7(req), items = req.validatedBody.items;
     if (items.some((x8) => !ids.has(x8.companyId))) throw createError("You cannot change salaries of this company", HttpStatus.FORBIDDEN, ERROR_CODES.VALIDATION_ERROR);
     await db.transaction(async (tx) => {
       for (const x8 of items) {
         const [row] = await tx.update(employeeSalaries).set({ basicSalary: String(x8.to), updatedBy: user.id, updatedAt: /* @__PURE__ */ new Date() }).where(and(eq(employeeSalaries.companyId, x8.companyId), eq(employeeSalaries.personId, x8.personId), eq(employeeSalaries.basicSalary, String(x8.from.toFixed(2))))).returning();
         if (!row) throw createError("A salary was changed in the meantime. Open the list again and retry.", HttpStatus.CONFLICT, ERROR_CODES.CONFLICT);
+        /* the quarterly payroll keeps the old salary for the days before today */
+        await tx.update(employeeSalaries).set({ basicSalary: String(x8.from) }).where(eq(employeeSalaries.id, row.id)); await hxPayQ.saveSalary(tx, { companyId: x8.companyId, personId: x8.personId, currency: row.currency || "USD", basic: x8.to, from: hxPayQ.todayIso(), allowances: (Number(row.transportAllowance) > 0 ? [{ name: "Transport", amount: Number(row.transportAllowance) }] : []).concat(row.allowances || []) }, user);
       }
     });
     for (const x8 of items) await recordActivity({ groupId: user.groupId, companyId: x8.companyId, actorUserId: user.id, action: "payroll.basic_salary_set", entityType: "employee_salary", entityId: x8.personId, payload: { personId: x8.personId, changes: { basicSalary: { from: x8.from, to: x8.to } } } });
@@ -169977,6 +170035,162 @@ router32.post(
   validate(setSalaryAdvanceSchema),
   setSalaryAdvance
 );
+/* ---- Quarterly payroll (hx-payq.js): three months are worked out and paid together, on one salary slip.
+   A quarter is worked out live until it is approved; then a copy is kept (hx_pay_quarters) and nothing changes it any more.
+   Absent and unpaid leave days are taken off the basic salary of their month. ---- */
+var hxPayQ = (() => {
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100, pad = (n) => String(n).padStart(2, "0"), bad = (t) => createError(t, HttpStatus.CONFLICT, ERROR_CODES.CONFLICT);
+  const rowsOf = async (tx, q) => (await tx.execute(q)).rows, daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate(), todayIso = () => new Date().toISOString().slice(0, 10);
+  const listOf = (ids) => sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+  let ready = null;
+  const setup = () => ready || (ready = db.transaction(async (tx) => {
+    if ((await rowsOf(tx, sql`select to_regclass('public.hx_pay_quarters')::text as t`))[0].t) return;
+    for (const q of [
+      `create table hx_pay_quarters (id uuid primary key default gen_random_uuid(), company_id uuid not null, person_id uuid not null, y int not null, q int not null, status text not null, data jsonb not null, remark text, method text, reference text, paid_on date, approved_by text, approved_at timestamptz default now(), log jsonb not null default '[]', unique (company_id, person_id, y, q))`,
+      `create table hx_pay_advances (id uuid primary key default gen_random_uuid(), company_id uuid not null, person_id uuid not null, on_date date not null, amount numeric(14,2) not null, recovered numeric(14,2) not null default 0, reason text, approved_by text, created_at timestamptz default now())`,
+      `create table hx_pay_deductions (id uuid primary key default gen_random_uuid(), company_id uuid not null, person_id uuid not null, y int not null, q int not null, kind text not null, amount numeric(14,2) not null, note text)`,
+      `create table hx_pay_salaries (id uuid primary key default gen_random_uuid(), company_id uuid not null, person_id uuid not null, from_date date not null, currency text not null, basic numeric(14,2) not null, allowances jsonb not null default '[]', created_at timestamptz default now(), unique (company_id, person_id, from_date))`
+    ]) await tx.execute(sql.raw(q));
+    if ((await rowsOf(tx, sql`select to_regclass('public.__hrms_extra_v3')::text as t`))[0].t) await seed(tx);
+  }).catch((e) => { ready = null; throw e; }));
+
+  /* monthly pay on a day: the newest salary that has started; before the first saved one, the salary of the employee */
+  const payOn = (list, now2, day) => { let x = null; for (const s of list) if (s.from_date <= day) x = s; return x || (list.length ? list[0] : now2); };
+  const allowOf = (transport, l) => (transport > 0 ? [{ name: "Transport", amount: transport }] : []).concat((l || []).filter((a) => a && a.name && Number(a.amount) > 0).map((a) => ({ name: a.name, amount: Number(a.amount) })));
+
+  async function work(tx, ids, y, q, person) {
+    const m1 = q * 3 - 2, a = `${y}-${pad(m1)}-01`, z = `${y}-${pad(q * 3)}-${daysIn(y, q * 3)}`, co = listOf(ids), one = (c) => person ? sql`and ${sql.raw(c)} = ${person}::uuid` : sql``, by = (l) => { const m = new Map(); for (const x of l) { const k = x.company_id + x.person_id; if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return (x) => m.get(x.company_id + x.id) || []; };
+    const people = await rowsOf(tx, sql`
+      with job as (select distinct on (e.company_id, e.person_id) e.*, min(e.starts_on) over (partition by e.company_id, e.person_id) as first_on from employments e
+        where e.company_id in (${co}) and e.starts_on <= ${z}::date and (e.ended_at is null or e.ended_at >= ${a}::date) ${one("e.person_id")} order by e.company_id, e.person_id, e.starts_on desc, e.created_at desc)
+      select j.person_id as id, j.company_id, k.employee_code as code, concat_ws(' ', p.first_name, p.middle_name, p.last_name) as name, c.name as company, d.name as department, coalesce(sd.name, x.name) as sub, j.first_on::text as since, (j.ended_at::date)::text as left_on,
+        s.basic_salary::float8 as basic, coalesce(s.transport_allowance, 0)::float8 as transport, s.allowances, coalesce(s.currency, 'USD') as currency
+      from job j inner join persons p on p.id = j.person_id inner join companies c on c.id = j.company_id
+      inner join lateral (select ec.employee_code from employment_contracts ec where ec.company_id = j.company_id and ec.person_id = j.person_id order by ec.starts_on desc limit 1) k on true
+      left join departments d on d.id = j.department_id left join positions x on x.id = j.position_id left join sub_departments sd on sd.id = x.sub_department_id left join employee_salaries s on s.company_id = j.company_id and s.person_id = j.person_id
+      order by lower(p.first_name), lower(p.last_name), k.employee_code`);
+    const kept = by(await rowsOf(tx, sql`select *, paid_on::text as paid_on, to_char(approved_at, 'YYYY-MM-DD') as approved_on from hx_pay_quarters where company_id in (${co}) and y = ${y} and q = ${q} ${one("person_id")}`));
+    const sal = by(await rowsOf(tx, sql`select company_id, person_id, from_date::text as from_date, currency, basic::float8 as basic, allowances from hx_pay_salaries where company_id in (${co}) ${one("person_id")} order by from_date`));
+    const att = by(await rowsOf(tx, sql`select company_id, person_id, extract(month from work_date)::int as m, count(*) filter (where status in ('absent', 'suspended') or (status in ('present', 'late') and jsonb_array_length(coalesce(missed_punches, '[]'::jsonb)) > 0))::int as absent, count(*) filter (where status = 'on_leave' and leave_type_id = '10000000-0000-4000-8000-000000000004')::int as unpaid
+      from attendance_days where company_id in (${co}) and workspace = 'company' and work_date between ${a}::date and least(${z}::date, current_date) ${one("person_id")} group by 1, 2, 3`));
+    /* a month that was already paid on its own, or that belongs to a Full & Final Settlement, is not paid again */
+    const month = by(await rowsOf(tx, sql`select company_id, person_id, period_month as m, net_payable::float8 as net from employee_payrolls where company_id in (${co}) and period_year = ${y} and period_month between ${m1} and ${q * 3} and status = 'paid' and basic_salary is not null ${one("person_id")}`));
+    const fin = by(await rowsOf(tx, sql`select fs.company_id, fs.person_id, fsm.period_month as m from final_settlement_months fsm inner join final_settlements fs on fs.id = fsm.settlement_id where fs.company_id in (${co}) and fsm.period_year = ${y} and fsm.period_month between ${m1} and ${q * 3} ${one("fs.person_id")}`));
+    const loan = by(await rowsOf(tx, sql`select li.company_id, e.person_id, li.id, li.amount::float8 as amount, li.due_month as m from loan_installments li inner join loan_requests r on r.id = li.request_id inner join employments e on e.id = r.employment_id where li.company_id in (${co}) and li.status = 'scheduled' and r.status = 'active' and li.due_year = ${y} and li.due_month between ${m1} and ${q * 3} ${one("e.person_id")}`));
+    const adv = by(await rowsOf(tx, sql`select id, company_id, person_id, on_date::text as on_date, (amount - recovered)::float8 as rest from hx_pay_advances where company_id in (${co}) and amount > recovered and on_date <= ${z}::date ${one("person_id")} and not exists (select 1 from final_settlements fs where fs.company_id = hx_pay_advances.company_id and fs.person_id = hx_pay_advances.person_id and fs.status in ('pending', 'locked')) order by on_date, created_at`));
+    const ded = by(await rowsOf(tx, sql`select company_id, person_id, kind, amount::float8 as amount, note from hx_pay_deductions where company_id in (${co}) and y = ${y} and q = ${q} ${one("person_id")}`));
+    const adj = by(await rowsOf(tx, sql`select company_id, person_id, period_month as m, salary_advance::float8 as advance, misc_earning_amount::float8 as earn, misc_earning_description as earn_note, misc_deduction_amount::float8 as cut, misc_deduction_description as cut_note from employee_payroll_adjustments where company_id in (${co}) and period_year = ${y} and period_month between ${m1} and ${q * 3} ${one("person_id")}`));
+    const med = by(await rowsOf(tx, sql`select company_id, person_id, extract(month from date)::int as m, sum(employee_paid)::float8 as amount from medical_record_employees where company_id in (${co}) and date between ${a}::date and ${z}::date and employee_paid > 0 ${one("person_id")} group by 1, 2, 3`));
+    const out = [];
+    for (const p of people) {
+      const k = kept(p)[0]; if (k) { out.push({ ...k.data, status: k.status, remark: k.remark, method: k.method, reference: k.reference, paidOn: k.paid_on, approvedBy: k.approved_by, approvedOn: k.approved_on, log: k.log }); continue; }
+      const sl = sal(p), now2 = p.basic > 0 ? { from_date: "", currency: p.currency, basic: p.basic, allowances: allowOf(p.transport, p.allowances) } : null, months = [], al = new Map(), paid = month(p), gone = fin(p).map((x) => x.m); let cur = now2 ? now2.currency : sl.length ? sl[sl.length - 1].currency : "USD";
+      for (let m = m1; m <= q * 3; m++) {
+        const n = daysIn(y, m), at = att(p).find((x) => x.m === m) || { absent: 0, unpaid: 0 }; if (gone.includes(m)) { months.push({ m, basic: 0, days: 0, absent: 0, unpaid: 0, cut: 0, net: 0, settled: true }); continue; }
+        let basic = 0, days = 0; for (let d = 1; d <= n; d++) { const day = `${y}-${pad(m)}-${pad(d)}`; if (day < p.since || (p.left_on && day > p.left_on)) continue; const s = payOn(sl, now2, day); if (!s) continue; days++; cur = s.currency; basic += s.basic / n; for (const x of s.allowances || []) al.set(x.name, (al.get(x.name) || 0) + Number(x.amount) / n); }
+        basic = r2(basic); const off = Math.min(26, at.absent + at.unpaid), cut = Math.min(basic, r2(basic / 26 * off)); months.push({ m, basic, days, absent: at.absent, unpaid: at.unpaid, cut, net: r2(basic - cut) });
+      }
+      const open = (m) => !paid.some((x) => x.m === m) && !gone.includes(m), aj = adj(p).filter((x) => open(x.m)); for (const x of aj) if (x.earn > 0) al.set(x.earn_note || "Other allowance", (al.get(x.earn_note || "Other allowance") || 0) + x.earn);
+      const allowances = [...al].map(([name, v]) => ({ name, amount: r2(v) })).filter((x) => x.amount > 0), total = r2(months.reduce((s, x) => s + x.net, 0)), allowance = r2(allowances.reduce((s, x) => s + x.amount, 0)), gross = r2(total + allowance), D = ded(p), sum = (kind) => r2(D.filter((x) => x.kind === kind).reduce((s, x) => s + x.amount, 0));
+      const loans = loan(p), mobile = sum("mobile"), travel = sum("travel"), loanSum = r2(loans.reduce((s, x) => s + x.amount, 0)), others = D.filter((x) => x.kind === "other").map((x) => ({ name: x.note || "Other", amount: x.amount })).concat(aj.filter((x) => x.cut > 0).map((x) => ({ name: x.cut_note || "Other", amount: x.cut })), med(p).filter((x) => open(x.m)).length ? [{ name: "Medical (employee share)", amount: r2(med(p).filter((x) => open(x.m)).reduce((s, x) => s + x.amount, 0)) }] : []);
+      const other = r2(others.reduce((s, x) => s + x.amount, 0)), earlier = r2(paid.filter((x) => !gone.includes(x.m)).reduce((s, x) => s + x.net, 0)), old = r2(aj.reduce((s, x) => s + (x.advance || 0), 0));
+      /* an advance is only recovered as far as the salary goes; the rest stays open for the next quarter */
+      let left = Math.max(0, r2(gross - earlier - mobile - travel - loanSum - other - old)); const take = []; for (const x of adv(p)) { const v = r2(Math.min(left, x.rest)); if (v > 0) { take.push({ id: x.id, amount: v, on: x.on_date }); left = r2(left - v); } }
+      const advance = r2(old + take.reduce((s, x) => s + x.amount, 0)), carried = r2(adv(p).reduce((s, x) => s + x.rest, 0) - (advance - old)), dd = r2(advance + mobile + loanSum + travel + other), has = !!(now2 || sl.length);
+      if (!has && gone.length === 3) continue; if (gone.length && months.every((x) => x.settled || !x.days)) continue;
+      out.push({ id: p.id, company_id: p.company_id, company: p.company, code: p.code, name: p.name, department: p.department, sub: p.sub, since: p.since, y, q, currency: cur, months, total, allowances, allowance, gross, advance, advances: take, carried, mobile, mobileNote: (D.find((x) => x.kind === "mobile") || {}).note || "", loan: loanSum, loanIds: loans.map((x) => x.id), travel, travelNote: (D.find((x) => x.kind === "travel") || {}).note || "", other, others, earlier, earlierMonths: paid.filter((x) => !gone.includes(x.m)).map((x) => x.m), ded: dd, net: r2(gross - dd - earlier), status: has ? "draft" : "nosalary" });
+    }
+    return out;
+  }
+  const keep = async (tx, list, status, extra) => {
+    if (!list.length) return; const js = JSON.stringify(list.map((x) => { const { status: s, log, ...data } = x; return { company_id: x.company_id, person_id: x.id, y: x.y, q: x.q, data }; }));
+    await tx.execute(sql`insert into hx_pay_quarters (company_id, person_id, y, q, status, data, approved_by, log) select company_id, person_id, y, q, ${status}, data, ${extra.by}, ${JSON.stringify([{ at: todayIso(), text: "Approved by " + extra.by }])}::jsonb from jsonb_to_recordset(${js}::jsonb) as t(company_id uuid, person_id uuid, y int, q int, data jsonb)`);
+    const adv = JSON.stringify(list.flatMap((x) => x.advances.map((v) => ({ id: v.id, amount: v.amount })))); await tx.execute(sql`update hx_pay_advances a set recovered = recovered + t.amount from jsonb_to_recordset(${adv}::jsonb) as t(id uuid, amount numeric) where a.id = t.id`);
+  };
+  const settle = async (tx, list, userId) => {
+    const ids = list.flatMap((x) => x.data.loanIds || []); if (!ids.length) return;
+    await tx.execute(sql`update loan_installments set status = 'paid', updated_at = now() where id in (${listOf(ids)}) and status = 'scheduled'`);
+    await tx.execute(sql`update loan_requests r set status = 'closed', close_settlement = 'fully_paid', close_collection = 'payroll', closed_by = ${userId}::uuid, closed_at = now(), updated_at = now() where r.status = 'active' and exists (select 1 from loan_installments li where li.request_id = r.id and li.id in (${listOf(ids)})) and not exists (select 1 from loan_installments li where li.request_id = r.id and li.status = 'scheduled')`);
+  };
+  /* sample records for the sample employees: one closed quarter, and some advances, bills and approvals in the open one */
+  async function seed(tx) {
+    const ids = (await rowsOf(tx, sql`select id from companies`)).map((x) => x.id), user = (await rowsOf(tx, sql`select id from users order by created_at limit 1`))[0], by = "Abhinav Sir (Mgmt)"; if (!ids.length || !user) return;
+    const h = sql.raw("abs(hashtext(s.person_id::text))"), t = todayIso(), y = +t.slice(0, 4), q = Math.ceil(+t.slice(5, 7) / 3), py = q === 1 ? y - 1 : y, pq = q === 1 ? 4 : q - 1, end = `${py}-${pad(pq * 3)}-${daysIn(py, pq * 3)}`;
+    for (const [yy, qq] of [[py, pq], [y, q]]) {
+      await tx.execute(sql`insert into hx_pay_advances (company_id, person_id, on_date, amount, reason, approved_by) select s.company_id, s.person_id, make_date(${yy}, ${qq * 3 - 1}, 5 + ${h} % 20), round(s.basic_salary * 0.25 / 10) * 10, (array['Family need', 'School fees', 'House rent', 'Travel home'])[${h} % 4 + 1], ${by} from employee_salaries s where s.basic_salary > 100 and ${h} % 6 = ${qq % 3} and make_date(${yy}, ${qq * 3 - 1}, 5 + ${h} % 20) <= current_date`);
+      await tx.execute(sql`insert into hx_pay_deductions (company_id, person_id, y, q, kind, amount, note) select s.company_id, s.person_id, ${yy}, ${qq}, 'mobile', 10 + ${h} % 25, 'Bills of the quarter' from employee_salaries s where s.basic_salary > 0 and ${h} % 3 = 0`);
+      await tx.execute(sql`insert into hx_pay_deductions (company_id, person_id, y, q, kind, amount, note) select s.company_id, s.person_id, ${yy}, ${qq}, 'travel', 40 + ${h} % 60, 'Own share of the ticket' from employee_salaries s where s.basic_salary > 300 and ${h} % 17 = 4`);
+    }
+    const hash = (s) => { let n = 7; for (const c of s) n = n * 31 + c.charCodeAt(0) >>> 0; return n; }, ok = (x) => x.status === "draft" && x.net > 0;
+    const pay = async (list, on) => { await keep(tx, list, "pending", { by }); for (const x of list) x.data = x; await settle(tx, list, user.id); await tx.execute(sql`update hx_pay_quarters set status = 'paid', method = 'Bank transfer', paid_on = ${on}::date, approved_at = ${on}::date - 1, reference = 'TRX-' || y || q || lpad((abs(hashtext(person_id::text)) % 100000)::text, 5, '0'), log = log || ${JSON.stringify([{ at: on, text: "Paid by Bank transfer" }])}::jsonb where y = ${list[0].y} and q = ${list[0].q} and person_id in (${listOf(list.map((x) => x.id))})`); };
+    const old = (await work(tx, ids, py, pq)).filter(ok); if (old.length) await pay(old, end);
+    if (+t.slice(5, 7) === q * 3) { const now2 = (await work(tx, ids, y, q)).filter(ok), pick = (f) => now2.filter((x) => f(hash(x.id) % 40)), pd = pick((n) => n < 4), pn = pick((n) => n >= 4 && n < 9), hd = pick((n) => n === 9); if (pd.length) await pay(pd, t); await keep(tx, pn, "pending", { by }); await keep(tx, hd, "hold", { by }); if (hd.length) await tx.execute(sql`update hx_pay_quarters set remark = 'Bank details to be confirmed' where status = 'hold'`); }
+  }
+  /* a salary that starts today or earlier is the employee's salary everywhere */
+  const live = async (tx, company, person) => {
+    const [s] = await rowsOf(tx, sql`select currency, basic::text as basic, allowances from hx_pay_salaries where company_id = ${company}::uuid and person_id = ${person}::uuid and from_date <= current_date order by from_date desc limit 1`); if (!s) return;
+    const l = s.allowances || [], tr = l.find((x) => x.name === "Transport"), rest = l.filter((x) => x !== tr);
+    await tx.execute(sql`update employee_salaries set basic_salary = ${s.basic}::numeric, currency = ${s.currency}, transport_allowance = ${String(tr ? tr.amount : 0)}::numeric, allowances = ${JSON.stringify(rest)}::jsonb, updated_at = now() where company_id = ${company}::uuid and person_id = ${person}::uuid and (basic_salary, currency, transport_allowance, coalesce(allowances, '[]'::jsonb)) is distinct from (${s.basic}::numeric, ${s.currency}, ${String(tr ? tr.amount : 0)}::numeric, ${JSON.stringify(rest)}::jsonb)`);
+  };
+  const saveSalary = async (tx, x, user) => {
+    const [now2] = await rowsOf(tx, sql`select basic_salary::float8 as basic, currency, coalesce(transport_allowance, 0)::float8 as transport, allowances from employee_salaries where company_id = ${x.companyId}::uuid and person_id = ${x.personId}::uuid`), [any] = await rowsOf(tx, sql`select 1 as x from hx_pay_salaries where company_id = ${x.companyId}::uuid and person_id = ${x.personId}::uuid limit 1`);
+    if (!now2) await tx.insert(employeeSalaries).values({ companyId: x.companyId, personId: x.personId, basicSalary: String(x.basic), currency: x.currency, updatedBy: user.id });
+    /* the salary so far stays for the months before the new one starts */
+    if (now2 && now2.basic > 0 && !any) await tx.execute(sql`insert into hx_pay_salaries (company_id, person_id, from_date, currency, basic, allowances) values (${x.companyId}::uuid, ${x.personId}::uuid, '1990-01-01', ${now2.currency || "USD"}, ${String(now2.basic)}::numeric, ${JSON.stringify(allowOf(now2.transport, now2.allowances))}::jsonb)`);
+    await tx.execute(sql`insert into hx_pay_salaries (company_id, person_id, from_date, currency, basic, allowances) values (${x.companyId}::uuid, ${x.personId}::uuid, ${x.from}::date, ${x.currency}, ${String(x.basic)}::numeric, ${JSON.stringify(x.allowances)}::jsonb) on conflict (company_id, person_id, from_date) do update set currency = excluded.currency, basic = excluded.basic, allowances = excluded.allowances`);
+    await live(tx, x.companyId, x.personId);
+  };
+  /* for the Full & Final Settlement: the balance of all advances, and closing them when it is run */
+  const openAdvance = async (tx, company, person) => (await rowsOf(tx, sql`select to_regclass('public.hx_pay_advances')::text as t`))[0].t ? r2((await rowsOf(tx, sql`select coalesce(sum(amount - recovered), 0)::float8 as v from hx_pay_advances where company_id = ${company}::uuid and person_id = ${person}::uuid`))[0].v) : 0;
+  const closeAdvance = async (tx, company, person) => { if ((await rowsOf(tx, sql`select to_regclass('public.hx_pay_advances')::text as t`))[0].t) await tx.execute(sql`update hx_pay_advances set recovered = amount where company_id = ${company}::uuid and person_id = ${person}::uuid and recovered < amount`); };
+  return { openAdvance, closeAdvance, setup, work, keep, settle, live, saveSalary, bad, r2, rowsOf, todayIso, daysIn, pad };
+})();
+var hxPq = (fn) => async (req, res, next) => { try { await hxPayQ.setup(); const ids = await ownCompanyIds(req), user = userOf7(req), b = req.validatedBody || req.validatedQuery || {}; if (b.companyId && !ids.includes(b.companyId)) throw createError("You cannot open this company", HttpStatus.FORBIDDEN, ERROR_CODES.VALIDATION_ERROR); if ((b.items || []).some((x) => x.companyId && !ids.includes(x.companyId))) throw createError("You cannot change payroll of this company", HttpStatus.FORBIDDEN, ERROR_CODES.VALIDATION_ERROR); res.success(await fn(b, ids, user)); } catch (error51) { next(error51); } };
+var hxZ = { y: external_exports.coerce.number().int().min(2000).max(2100), q: external_exports.coerce.number().int().min(1).max(4), day: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/), items: external_exports.array(external_exports.object({ personId: uuidSchema, companyId: uuidSchema })).min(1).max(2e3), name: external_exports.string().trim().min(1).max(120) };
+var hxNote = (list, entry) => JSON.stringify((list || []).concat([entry]));
+router32.get("/quarter", validate(external_exports.object({ y: hxZ.y, q: hxZ.q }), "query"), hxPq(async (b, ids) => { if (!ids.length) return { rows: [] }; for (const x of await hxPayQ.rowsOf(db, sql`select distinct s.company_id, s.person_id from hx_pay_salaries s where s.from_date <= current_date and s.company_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)) await hxPayQ.live(db, x.company_id, x.person_id); return { rows: await hxPayQ.work(db, ids, b.y, b.q) }; }));
+router32.post("/quarter/approve", validate(external_exports.object({ y: hxZ.y, q: hxZ.q, by: hxZ.name, items: hxZ.items })), hxPq(async (b, ids, user) => db.transaction(async (tx) => {
+  if (hxPayQ.todayIso() < `${b.y}-${hxPayQ.pad(b.q * 3)}-01`) throw hxPayQ.bad("A quarter can be approved from its last month");
+  const want = new Set(b.items.map((x) => x.companyId + x.personId)), list = (await hxPayQ.work(tx, [...new Set(b.items.map((x) => x.companyId))], b.y, b.q)).filter((x) => want.has(x.company_id + x.id)), ok = list.filter((x) => x.status === "draft" && x.net >= 0);
+  await hxPayQ.keep(tx, ok, "pending", { by: b.by }); return { done: ok.length, skipped: list.filter((x) => !ok.includes(x)).map((x) => ({ name: x.name, why: x.status === "nosalary" ? "No salary is set" : x.status === "draft" ? "Deductions are more than the salary" : "Already approved" })) };
+})));
+router32.post("/quarter/reopen", validate(external_exports.object({ y: hxZ.y, q: hxZ.q, items: hxZ.items })), hxPq(async (b) => db.transaction(async (tx) => { let n = 0; for (const x of b.items) {
+  const [k] = await hxPayQ.rowsOf(tx, sql`delete from hx_pay_quarters where company_id = ${x.companyId}::uuid and person_id = ${x.personId}::uuid and y = ${b.y} and q = ${b.q} and status in ('pending', 'hold') returning data`); if (!k) continue; n++;
+  for (const v of k.data.advances || []) await tx.execute(sql`update hx_pay_advances set recovered = greatest(0, recovered - ${String(v.amount)}::numeric) where id = ${v.id}::uuid`);
+} return { done: n }; })));
+router32.post("/quarter/status", validate(external_exports.object({ y: hxZ.y, q: hxZ.q, items: hxZ.items, status: external_exports.enum(["paid", "hold", "pending"]), method: external_exports.string().trim().max(40).optional(), reference: external_exports.string().trim().max(80).optional(), paidOn: hxZ.day.optional(), remark: external_exports.string().trim().max(300).optional() })), hxPq(async (b, ids, user) => db.transaction(async (tx) => {
+  if (b.status === "paid" && (!b.method || !b.paidOn)) throw hxPayQ.bad("Enter the payment date and method"); if (b.status === "hold" && !b.remark) throw hxPayQ.bad("Write why the payment is on hold"); const from2 = b.status === "pending" ? "hold" : "pending", done = [];
+  for (const x of b.items) {
+    const [k] = await hxPayQ.rowsOf(tx, sql`select id, data, log from hx_pay_quarters where company_id = ${x.companyId}::uuid and person_id = ${x.personId}::uuid and y = ${b.y} and q = ${b.q} and status = ${from2}`); if (!k) continue; done.push(k);
+    const text2 = b.status === "paid" ? "Paid by " + b.method + (b.reference ? ", ref. " + b.reference : "") : b.status === "hold" ? "On hold: " + b.remark : "Released from hold";
+    await tx.execute(sql`update hx_pay_quarters set status = ${b.status}, method = ${b.status === "paid" ? b.method : null}, reference = ${b.status === "paid" ? b.reference || null : null}, paid_on = ${b.status === "paid" ? b.paidOn : null}::date, remark = ${b.status === "hold" ? b.remark : null}, log = ${hxNote(k.log, { at: hxPayQ.todayIso(), text: text2 })}::jsonb where id = ${k.id}::uuid`);
+  }
+  if (b.status === "paid") await hxPayQ.settle(tx, done, user.id); return { done: done.length };
+})));
+router32.get("/quarter/person", validate(external_exports.object({ personId: uuidSchema, companyId: uuidSchema.optional() }), "query"), hxPq(async (b, ids) => {
+  const [p] = await hxPayQ.rowsOf(db, sql`select e.company_id, c.name as company, min(e.starts_on)::text as since from employments e inner join companies c on c.id = e.company_id where e.person_id = ${b.personId}::uuid and e.company_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) group by 1, 2, e.ended_at order by e.ended_at desc nulls first limit 1`); if (!p) return { company_id: "", quarters: [], advances: [], salary: null };
+  await hxPayQ.live(db, p.company_id, b.personId); const t = hxPayQ.todayIso(), y = +t.slice(0, 4), q = Math.ceil(+t.slice(5, 7) / 3), last = q === 1 ? [y - 1, 4] : [y, q - 1], quarters = (await hxPayQ.work(db, [p.company_id], y, q, b.personId)).concat(await hxPayQ.work(db, [p.company_id], last[0], last[1], b.personId)), seen = new Set(quarters.map((x) => x.y * 4 + x.q));
+  for (const k of await hxPayQ.rowsOf(db, sql`select *, paid_on::text as paid_on, to_char(approved_at, 'YYYY-MM-DD') as approved_on from hx_pay_quarters where company_id = ${p.company_id}::uuid and person_id = ${b.personId}::uuid order by y desc, q desc`)) if (!seen.has(k.y * 4 + k.q)) quarters.push({ ...k.data, status: k.status, remark: k.remark, method: k.method, reference: k.reference, paidOn: k.paid_on, approvedBy: k.approved_by, approvedOn: k.approved_on, log: k.log });
+  const [s] = await hxPayQ.rowsOf(db, sql`select basic_salary::float8 as basic, currency, coalesce(transport_allowance, 0)::float8 as transport, allowances from employee_salaries where company_id = ${p.company_id}::uuid and person_id = ${b.personId}::uuid`), plan = await hxPayQ.rowsOf(db, sql`select id, from_date::text as "from", currency, basic::float8 as basic, allowances from hx_pay_salaries where company_id = ${p.company_id}::uuid and person_id = ${b.personId}::uuid order by from_date desc`);
+  const advances = await hxPayQ.rowsOf(db, sql`select id, on_date::text as "on", amount::float8 as amount, recovered::float8 as recovered, reason, approved_by as "by" from hx_pay_advances where company_id = ${p.company_id}::uuid and person_id = ${b.personId}::uuid order by on_date desc`), deductions = await hxPayQ.rowsOf(db, sql`select y, q, kind, amount::float8 as amount, note from hx_pay_deductions where company_id = ${p.company_id}::uuid and person_id = ${b.personId}::uuid`);
+  return { company_id: p.company_id, company: p.company, since: p.since, y, q, quarters, advances, deductions, plan, salary: s && s.basic > 0 ? { basic: s.basic, currency: s.currency || "USD", allowances: (s.transport > 0 ? [{ name: "Transport", amount: s.transport }] : []).concat(s.allowances || []) } : null };
+}));
+router32.post("/quarter/advance", validate(external_exports.object({ companyId: uuidSchema, personId: uuidSchema, on: hxZ.day, amount: money4(0).positive("Enter an amount above 0"), reason: external_exports.string().trim().min(1).max(200), by: hxZ.name })), hxPq(async (b) => { await db.execute(sql`insert into hx_pay_advances (company_id, person_id, on_date, amount, reason, approved_by) values (${b.companyId}::uuid, ${b.personId}::uuid, ${b.on}::date, ${String(b.amount)}::numeric, ${b.reason}, ${b.by})`); return { saved: 1 }; }));
+router32.post("/quarter/advance/delete", validate(external_exports.object({ id: uuidSchema, companyId: uuidSchema })), hxPq(async (b) => { const l = await hxPayQ.rowsOf(db, sql`delete from hx_pay_advances where id = ${b.id}::uuid and company_id = ${b.companyId}::uuid and recovered = 0 returning id`); if (!l.length) throw hxPayQ.bad("This advance is already being recovered"); return { saved: 1 }; }));
+router32.post("/quarter/deductions", validate(external_exports.object({ companyId: uuidSchema, personId: uuidSchema, y: hxZ.y, q: hxZ.q, list: external_exports.array(external_exports.object({ kind: external_exports.enum(["mobile", "travel", "other"]), amount: money4(0), note: external_exports.string().trim().max(200).optional() })).max(40) })), hxPq(async (b) => db.transaction(async (tx) => {
+  if ((await hxPayQ.rowsOf(tx, sql`select 1 as x from hx_pay_quarters where company_id = ${b.companyId}::uuid and person_id = ${b.personId}::uuid and y = ${b.y} and q = ${b.q}`)).length) throw hxPayQ.bad("This quarter is approved. Reopen it in Payroll first");
+  await tx.execute(sql`delete from hx_pay_deductions where company_id = ${b.companyId}::uuid and person_id = ${b.personId}::uuid and y = ${b.y} and q = ${b.q}`); for (const x of b.list) if (x.amount > 0) await tx.execute(sql`insert into hx_pay_deductions (company_id, person_id, y, q, kind, amount, note) values (${b.companyId}::uuid, ${b.personId}::uuid, ${b.y}, ${b.q}, ${x.kind}, ${String(x.amount)}::numeric, ${x.note || null})`); return { saved: 1 };
+})));
+router32.post("/quarter/salary", validate(external_exports.object({ companyId: uuidSchema, personId: uuidSchema, currency: external_exports.enum(["USD", "INR"]), basic: money4(0).positive("Enter the basic salary"), allowances: external_exports.array(external_exports.object({ name: external_exports.string().trim().min(1).max(60), amount: money4(0).positive() })).max(20), from: hxZ.day })), hxPq(async (b, ids, user) => { await db.transaction((tx) => hxPayQ.saveSalary(tx, b, user)); await recordActivity({ groupId: user.groupId, companyId: b.companyId, actorUserId: user.id, action: "payroll.basic_salary_set", entityType: "employee_salary", entityId: b.personId, payload: { personId: b.personId, changes: { basicSalary: { to: b.basic } } } }); return { saved: 1 }; }));
+/* for the payroll dashboard: one row per employee and quarter */
+router32.get("/quarter/all", hxPq(async (b, ids) => {
+  if (!ids.length) return { pays: [], due: [], finals: [] }; const list = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `), t = hxPayQ.todayIso(), y = +t.slice(0, 4), q = Math.ceil(+t.slice(5, 7) / 3), last = q === 1 ? [y - 1, 4] : [y, q - 1], open = (await hxPayQ.work(db, ids, last[0], last[1])).concat(+t.slice(5, 7) === q * 3 ? await hxPayQ.work(db, ids, y, q) : []), seen = new Set(open.map((x) => x.y * 4 + x.q));
+  const all = open.concat((await hxPayQ.rowsOf(db, sql`select y, q, status, data from hx_pay_quarters where company_id in (${list})`)).filter((k) => !seen.has(k.y * 4 + k.q)).map((k) => ({ ...k.data, status: k.status }))), due = {};
+  for (const x of all) if (x.status === "nosalary") { const k = x.company + x.y + x.q; due[k] = due[k] || { company: x.company, y: x.y, q: x.q, currency: x.currency, people: 0 }; due[k].people++; }
+  for (const id of ids) await db.transaction((tx) => settlements.ensurePending(tx, id));
+  const finals = await hxPayQ.rowsOf(db, sql`select co.name as company, fs.status::text as status, coalesce(es.currency, 'USD') as currency, count(*)::int as people, coalesce(sum((fs.calculation->'amounts'->>'netPayable')::numeric), 0)::float8 as net from final_settlements fs inner join companies co on co.id = fs.company_id left join employee_salaries es on es.company_id = fs.company_id and es.person_id = fs.person_id where fs.company_id in (${list}) group by 1, 2, 3`);
+  return { due: Object.values(due), finals, pays: all.filter((x) => x.status !== "nosalary").map((x) => ({ id: x.id, company_id: x.company_id, company: x.company, department: x.department || "No department", name: x.name, y: x.y, q: x.q, currency: x.currency, status: x.status === "paid" ? "paid" : x.status === "draft" ? "unpaid" : x.status === "hold" ? "hold" : "payment_pending", gross: x.gross, ded: x.ded, earlier: x.earlier || 0, net: x.net, months: (x.months || []).map((m) => m.settled ? 0 : m.net), basic: x.total, allowance: x.allowance, advance: x.advance, mobile: x.mobile, loans: x.loan, travel: x.travel, other: x.other })) };
+}));
 var payroll_routes_default = router32;
 
 // ../be/modules/payroll/casualPayroll.routes.ts
@@ -174157,6 +174371,12 @@ console.log(
 var chain = Promise.resolve();
 function handle2(r7) {
   const run2 = () => new Promise((resolve3) => {
+    if (r7.method === "POST" && /^\/api\/v1\/storage\/hx-object(\?|$)/.test(r7.url || "")) {
+      const say = (status, o8) => resolve3({ status, headers: { "content-type": "application/json" }, body: new TextEncoder().encode(JSON.stringify(o8)) });
+      const f7 = JSON.parse(r7.body);
+      hxObjects.put(f7.key, f7.type, f7.data).then(() => say(200, { success: true, data: { key: f7.key } }), (e6) => say(500, { success: false, message: "The file could not be saved in this browser: " + e6.message }));
+      return;
+    }
     const req = new IncomingMessage();
     req.method = r7.method;
     req.url = r7.url;

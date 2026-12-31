@@ -32,9 +32,10 @@ Without it the database can't start, sign-in fails and the login page shows.
 | `hrms-backend.js` | HRMS API (runs in the worker) |
 | `pg-wasm.js`, `pg-fs.js` | Postgres engine for the browser |
 | `hrms-data.json` | Schema + seed data (add this file) |
-| `hrms-extra.json`, `hrms-extra2.json` | Extra demo data loaded next to `hrms-data.json` (the second one adds 3 companies with their branches and departments) |
+| `hrms-extra.json`, `hrms-extra2.json`, `hrms-extra3.json` | Extra demo data loaded next to `hrms-data.json` (the second one adds 3 companies with their branches and departments, the third fills empty employee records) |
 | `hx-org.js`, `hx-org.css` | Settings > HRMS Masters > Organization Chart |
 | `hx.js`, `hx.css`, `hx-*.js/.css` | Recruitment, Onboarding, Assets, Admin Expenses, Facilities, Calendar, Contact book, Employees bars and company menus |
+| `hx-payq.*`, `hx-export.*` | Quarterly payroll and salary slips; Export button and preview of every list |
 | `hx-pay.*`, `hx-paydash.*`, `hx-sel.*`, `hx-files.*`, `hx-tree.js`, `hx-dd.*` | Dropdown lists, payroll dashboard, selection bar, document menus and the department lists |
 | `ui-pattern.js/.css`, `add-employee.js` | Shared UI layer and the Add Employee form |
 

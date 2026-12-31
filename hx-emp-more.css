@@ -1,0 +1,11 @@
+/* Extra employee details (hx-emp-more.js): read-only fields that look like the app's own */
+.emx{width:100%;flex:none}.emx-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.emx-f{position:relative;box-sizing:border-box;min-width:0;height:56px;padding:9px 16px;border:1px solid #e8ecf6;border-radius:16px;background:#fff;font-family:Montserrat,sans-serif}
+.emx-f:has(.emx-e){padding-right:48px}.emx-f span{display:block;font-size:12px;line-height:16px;color:#6d6d6d}.emx-f b{display:block;font-size:14px;line-height:20px;font-weight:400;color:#6d6d6d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.emx-e{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:#253555;cursor:pointer}.emx-f .emx-e{position:absolute;right:10px;top:11px}.emx-e:hover{background:#e8ecf6}
+[data-emx-b=job]{box-sizing:border-box;padding:0 16px 20px}.emx-h{display:flex;align-items:center;justify-content:space-between;min-height:32px;margin-bottom:12px}.emx-h p{margin:0;font:600 16px/24px Montserrat,sans-serif;color:#3d3d3d}
+@media(max-width:620px){.emx-g{grid-template-columns:minmax(0,1fr)}}
+/* Bank Details in the right-hand list and in the place of the app's section */
+[data-emx-hid]{display:none!important}.emx-bp{flex:1;min-width:0;min-height:0;overflow:auto;padding:16px 16px 110px;box-sizing:border-box}
+.emx-bk{clip-path:none!important;border-radius:999px!important}.emx-bk:focus-visible{outline:2px solid #4672b1;outline-offset:-2px}.emx-bm{display:none;place-items:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:none;color:#fff;cursor:pointer}.emx-bk[data-selected=true] .emx-bm{display:grid}
+[data-emx-on] [data-navigation-menu-item-row]:not(.emx-bk) button{display:none!important}
