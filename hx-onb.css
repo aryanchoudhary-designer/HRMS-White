@@ -23,3 +23,4 @@
 @media(max-width:1180px){.onb-kp{grid-template-columns:repeat(2,minmax(0,1fr))}.onb-2{grid-template-columns:minmax(0,1fr)}.onb-r{overflow:auto}.onb-c{min-height:320px;flex:none}.onb-c header{flex-wrap:wrap}}
 @media(max-width:620px){.onb-kp{grid-template-columns:minmax(0,1fr)}.onb-l button{grid-template-columns:32px minmax(0,1fr) auto}.onb-l .d{display:none}}
 @media(max-height:760px) and (min-width:1181px){.onb-kp button{min-height:46px;padding:5px 14px}}
+.hx .cpx-form .cpx-steps{margin-top:10px}

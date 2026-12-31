@@ -28,7 +28,7 @@
     docs: [], spouseName: '', spouseMobile: '', fatherName: '', motherName: '', emName: '', emRelation: '', emNumber: '' };
   function opt(v, l) { return { _id: v, value: v, label: l || v }; }
   var RELATIONS = ['Mother', 'Father', 'Spouse', 'Brother', 'Sister', 'Son', 'Daughter', 'Other'].map(function (x) { return opt(x); });
-  var NATIONS = ['Liberian', 'Ghanaian', 'Sierra Leonean', 'Guinean', 'Indian', 'Nigerian', 'Ivorian', 'Lebanese', 'Pakistani', 'Bangladeshi', 'Nepali', 'Sri Lankan', 'Filipino', 'Chinese', 'Egyptian', 'Kenyan', 'South African', 'Turkish', 'British', 'American', 'Other'].map(function (x) { return opt(x); });
+  var NATIONS = ['Liberian', 'Ghanaian', 'Sierra Leonean', 'Guinean', 'Indian', 'Nigerian', 'Ivorian', 'Lebanese', 'Pakistani', 'Bangladeshi', 'Nepali', 'Sri Lankan', 'Filipino', 'Chinese', 'Egyptian', 'Kenyan', 'South African', 'Turkish', 'British', 'American', 'Other'].map(function (x) { return opt(x); }); window.HXNATIONS = NATIONS.map(function (x) { return x.label || x; });
   var REQUIRED = ['companyId', 'firstName', 'dateOfBirth', 'contact', 'newEmployeeId', 'workerCategoryId', 'branchId', 'departmentId', 'positionId', 'dateOfJoining'];
 
   function check(f, src, cand) {
@@ -38,6 +38,7 @@
     if (src === 'joined' && !cand) e.candidate = 'Choose a joined candidate';
     if (f.contact && !/^\+?\d{7,15}$/.test(phone(f.contact))) e.contact = 'Enter a valid number';
     if (f.localNo && !/^\+?\d{6,15}$/.test(phone(f.localNo))) e.localNo = 'Enter a valid number';
+    if ((f.email || '').trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = 'Enter a valid email';
     if (f.dateOfBirth && f.dateOfBirth >= today) e.dateOfBirth = 'Must be a past date';
     return e;
   }
@@ -99,7 +100,7 @@
         var a = x.cs.arrival || {}, k = x.cs.contract || {}, em = a.emergency || {}, pass = (x.cs.docs || []).find(function (d) { return d.type === 'Passport' && d.no; });
         setSrc('joined'); setCand(id); setDup(null); setErr({}); setWant({ branch: a.site || x.v.site, dept: x.v.dept, sub: x.v.sub, pos: x.v.position });
         var cn = a.company || x.v.company || x.c.company, cm = cn && cos.find(function (c) { return norm(c.label) === norm(cn); });
-        setF(Object.assign({}, EMPTY, { companyId: cm ? cm.value : f.companyId, newEmployeeId: x.c.empId || '', firstName: x.c.first || '', middleName: x.c.middle || '', lastName: x.c.last || '', dateOfBirth: x.c.dob || null, email: x.c.email || '', contact: phone(x.c.phone), qualification: x.c.education || '',
+        setF(Object.assign({}, EMPTY, { companyId: cm ? cm.value : f.companyId, newEmployeeId: x.c.empId || '', firstName: x.c.first || '', middleName: x.c.middle || '', lastName: x.c.last || '', nationality: x.c.nationality || '', dateOfBirth: x.c.dob || null, email: x.c.email || '', contact: phone(x.c.phone), qualification: x.c.education || '',
           dateOfJoining: a.joinDate || null, employmentDate: k.start || a.joinDate || null, emName: em.name || '', emNumber: phone(em.phone), emRelation: (RELATIONS.find(function (r) { return norm(r.value) === norm(em.rel) || (norm(em.rel).match(/^(wife|husband)$/) && r.value === 'Spouse'); }) || { value: em.rel ? 'Other' : '' }).value,
           docs: pass ? [{ key: 'passport', number: pass.no, expiryDate: pass.expiry || null, file: null }] : [] }));
       }
@@ -175,13 +176,13 @@
       /* Add stays off until every required field is filled */
       var ready = !!src && !(src === 'joined' && !cand) && REQUIRED.every(function (k) { return String(f[k] || '').trim(); });
       var body = [
-        src === 'joined' ? h(L.Select, Object.assign({ key: 'c', label: 'Joined Candidate*', options: list.map(function (x) { return opt(x.id, x.c.first + ' ' + x.c.last + (x.v.position ? ' - ' + x.v.position : '')); }), value: candId, size: 'md', containerWidth: 'full', menuZIndex: MENU_Z, isDisabled: busy, onChange: chooseCand }, msg('candidate'))) : null,
+        src === 'joined' ? h(L.Select, Object.assign({ key: 'c', label: 'Joined Candidate*', options: list.map(function (x) { return opt(x.id, [x.c.first, x.c.middle, x.c.last].filter(Boolean).join(' ') + (x.v.position ? ' - ' + x.v.position : '')); }), value: candId, size: 'md', containerWidth: 'full', menuZIndex: MENU_Z, isDisabled: busy, onChange: chooseCand }, msg('candidate'))) : null,
         src === 'manual' || cand ? h(R.Fragment, { key: 'f' },
           text('newEmployeeId', 'Employee ID*'),
           photoRow(),
           two(text('firstName', 'First Name*'), text('middleName', 'Middle Name')),
           two(text('lastName', 'Last Name'), date('dateOfBirth', 'Date Of Birth*')),
-          select('nationality', 'Nationality', NATIONS),
+          two(select('nationality', 'Nationality', NATIONS), text('email', 'Email', { maxLength: 120 })),
           two(text('contact', 'Contact Number*', { type: 'phone', maxLength: 15 }), text('localNo', 'Local Number', { type: 'phone', maxLength: 15 })),
           select('companyId', 'Company*', cos, { isLoading: coLoad, itemLoading: coLoad, onChange: setCompany }),
           select('branchId', 'Site / Plant*', branches.list, { isDisabled: busy || !co, onChange: function (v) { if (v && v !== f.branchId) put({ branchId: v, departmentId: '', subId: '', positionId: '' }); } }),
@@ -192,7 +193,7 @@
           lists(cats),
           cand && want && ((want.dept && !f.departmentId) || (want.pos && !f.positionId && f.departmentId)) ? h('p', { className: '!m-0 px-3 text-label-xs text-color-gray-500' }, 'From Onboarding: ' + [want.dept, want.pos].filter(Boolean).join(', ') + '. Choose the matching department and sub-department.') : null) : null,
         dup ? h('div', { key: 'd', className: 'flex w-full flex-col gap-3 rounded-[20px] bg-color-primary-50 p-3' },
-          h('p', { className: '!m-0 text-label-sm font-medium text-color-primary-900' }, dup.c.first + ' ' + dup.c.last + ' is in Joined Candidates with the same first name and date of birth.'),
+          h('p', { className: '!m-0 text-label-sm font-medium text-color-primary-900' }, [dup.c.first, dup.c.middle, dup.c.last].filter(Boolean).join(' ') + ' is in Joined Candidates with the same first name and date of birth.'),
           h('div', { className: 'flex w-full items-center justify-center gap-3' }, btn('Different Person', 'secondary', function () { setSkip(true); next(true); }), btn('Use Those Details', 'primary', function () { chooseCand(dup.id); }))) : null
       ];
 

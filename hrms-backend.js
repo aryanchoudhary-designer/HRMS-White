@@ -126982,14 +126982,10 @@ var ListEmployeeContractsUseCase = class {
       today
     );
     const flags2 = workspaceContractFlags(contracts, today, scope.companyId);
-    const [transferred, employeeCategory] = await Promise.all([
-      this.employeeRepository.hasTransferredOut(groupId, scope.companyId, personId),
-      scope.companyId ? this.employeeRepository.latestContractIsEmployeeCategory(scope.companyId, personId) : Promise.resolve(false)
-    ]);
-    if (transferred || employeeCategory) {
-      flags2.canExtend = false;
-      flags2.canRenew = false;
-    }
+    const transferred = await this.employeeRepository.hasTransferredOut(groupId, scope.companyId, personId);
+    if (transferred) flags2.canExtend = false;
+    /* a new contract can follow any running one, an employee contract without an end date too */
+    if (transferred) flags2.canRenew = false;
     return { contracts, ...flags2 };
   }
 };
@@ -127043,9 +127039,6 @@ var ExtendEmployeeContractUseCase = class {
     const today = formatIsoInTimeZone(/* @__PURE__ */ new Date(), actor.timeZone).slice(0, 10);
     await this.employeeRepository.closeElapsedCompanyTerminations(groupId, scope.companyId, personId);
     await assertEmploymentNotTransferred(this.employeeRepository, scope, personId);
-    if (scope.companyId) {
-      await assertContractIsNotEmployeeCategory(this.employeeRepository, scope.companyId, personId);
-    }
     const isPersonInGroup = await this.employeeRepository.isPersonInGroup(groupId, personId);
     if (!isPersonInGroup) {
       throw createError(
@@ -127109,7 +127102,6 @@ var OpenCompanyContractUseCase = class {
     const scope = employmentScope(actor);
     const today = formatIsoInTimeZone(/* @__PURE__ */ new Date(), actor.timeZone).slice(0, 10);
     await assertEmploymentNotTransferred(this.employeeRepository, scope, personId);
-    await assertContractIsNotEmployeeCategory(this.employeeRepository, companyId, personId);
     await this.employeeRepository.closeElapsedCompanyTerminations(scope.groupId, companyId, personId);
     const isPersonInGroup = await this.employeeRepository.isPersonInGroup(scope.groupId, personId);
     if (!isPersonInGroup) {
@@ -127133,13 +127125,10 @@ var OpenCompanyContractUseCase = class {
     if (categoryKind2 === "contractual" && !input.endsOn) {
       throw cannotOpen("A contractual contract needs an end date.");
     }
-    if (categoryKind2 === "employee" && input.endsOn) {
-      throw cannotOpen("An employee contract does not take an end date.");
-    }
     if (input.endsOn && input.endsOn < input.startsOn) {
       throw cannotOpen("The end date cannot be before the contract start.");
     }
-    const endsOn = categoryKind2 === "contractual" ? input.endsOn : categoryKind2 === "employee" ? null : void 0;
+    const endsOn = categoryKind2 === "contractual" ? input.endsOn : categoryKind2 === "employee" ? input.endsOn ?? null : void 0;
     const closeEndsOn = latest.endsOn === null || latest.endsOn >= input.startsOn ? addDaysIso(input.startsOn, -1) : null;
     const [lockedCurrent, lockedNext] = await Promise.all([
       this.employeeRepository.findLastLockedPayroll(companyId, {
@@ -170087,12 +170076,14 @@ var hxPayQ = (() => {
       const sl = sal(p), now2 = p.basic > 0 ? { from_date: "", currency: p.currency, basic: p.basic, allowances: allowOf(p.transport, p.allowances) } : null, months = [], al = new Map(), paid = month(p), gone = fin(p).map((x) => x.m); let cur = now2 ? now2.currency : sl.length ? sl[sl.length - 1].currency : "USD";
       for (let m = m1; m <= q * 3; m++) {
         const n = daysIn(y, m), at = att(p).find((x) => x.m === m) || { absent: 0, unpaid: 0 }; if (gone.includes(m)) { months.push({ m, basic: 0, days: 0, absent: 0, unpaid: 0, cut: 0, net: 0, settled: true }); continue; }
-        let basic = 0, days = 0; for (let d = 1; d <= n; d++) { const day = `${y}-${pad(m)}-${pad(d)}`; if (day < p.since || (p.left_on && day > p.left_on)) continue; const s = payOn(sl, now2, day); if (!s) continue; days++; cur = s.currency; basic += s.basic / n; for (const x of s.allowances || []) al.set(x.name, (al.get(x.name) || 0) + Number(x.amount) / n); }
-        basic = r2(basic); const off = Math.min(26, at.absent + at.unpaid), cut = Math.min(basic, r2(basic / 26 * off)); months.push({ m, basic, days, absent: at.absent, unpaid: at.unpaid, cut, net: r2(basic - cut) });
+        let basic = 0, days = 0, ma = 0; for (let d = 1; d <= n; d++) { const day = `${y}-${pad(m)}-${pad(d)}`; if (day < p.since || (p.left_on && day > p.left_on)) continue; const s = payOn(sl, now2, day); if (!s) continue; days++; cur = s.currency; basic += s.basic / n; for (const x of s.allowances || []) { al.set(x.name, (al.get(x.name) || 0) + Number(x.amount) / n); ma += Number(x.amount) / n; } }
+        basic = r2(basic); const off = Math.min(26, at.absent + at.unpaid), cut = Math.min(basic, r2(basic / 26 * off)); months.push({ m, basic, days, absent: at.absent, unpaid: at.unpaid, cut, net: r2(basic - cut), al: ma });
       }
       const open = (m) => !paid.some((x) => x.m === m) && !gone.includes(m), aj = adj(p).filter((x) => open(x.m)); for (const x of aj) if (x.earn > 0) al.set(x.earn_note || "Other allowance", (al.get(x.earn_note || "Other allowance") || 0) + x.earn);
       const allowances = [...al].map(([name, v]) => ({ name, amount: r2(v) })).filter((x) => x.amount > 0), total = r2(months.reduce((s, x) => s + x.net, 0)), allowance = r2(allowances.reduce((s, x) => s + x.amount, 0)), gross = r2(total + allowance), D = ded(p), sum = (kind) => r2(D.filter((x) => x.kind === kind).reduce((s, x) => s + x.amount, 0));
       const loans = loan(p), mobile = sum("mobile"), travel = sum("travel"), loanSum = r2(loans.reduce((s, x) => s + x.amount, 0)), others = D.filter((x) => x.kind === "other").map((x) => ({ name: x.note || "Other", amount: x.amount })).concat(aj.filter((x) => x.cut > 0).map((x) => ({ name: x.cut_note || "Other", amount: x.cut })), med(p).filter((x) => open(x.m)).length ? [{ name: "Medical (employee share)", amount: r2(med(p).filter((x) => open(x.m)).reduce((s, x) => s + x.amount, 0)) }] : []);
+      /* what belongs to one month, for the monthly view: allowances, loan EMI, other amounts and a month already paid on its own */
+      for (const x of months) { const j = aj.filter((v) => v.m === x.m); x.al = r2((x.al || 0) + j.reduce((s, v) => s + (v.earn > 0 ? v.earn : 0), 0)); x.ln = r2(loans.filter((v) => v.m === x.m).reduce((s, v) => s + v.amount, 0)); x.pe = r2(paid.filter((v) => v.m === x.m && !gone.includes(v.m)).reduce((s, v) => s + v.net, 0)); }
       const other = r2(others.reduce((s, x) => s + x.amount, 0)), earlier = r2(paid.filter((x) => !gone.includes(x.m)).reduce((s, x) => s + x.net, 0)), old = r2(aj.reduce((s, x) => s + (x.advance || 0), 0));
       /* an advance is only recovered as far as the salary goes; the rest stays open for the next quarter */
       let left = Math.max(0, r2(gross - earlier - mobile - travel - loanSum - other - old)); const take = []; for (const x of adv(p)) { const v = r2(Math.min(left, x.rest)); if (v > 0) { take.push({ id: x.id, amount: v, on: x.on_date }); left = r2(left - v); } }

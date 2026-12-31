@@ -823,7 +823,7 @@
   }
 
   /* ---------- Employee Profile page of the app: Assets, Onboarding, Expenses & Recoveries ---------- */
-  var EP = { on: '', el: null }, EPT = [['assets', 'Assets'], ['onboarding', 'Onboarding'], ['costs', 'Expenses & Recoveries']];
+  var EP = { on: '', el: null }, EPT = [['assets', 'Assets'], ['onboarding', 'Onboarding'], ['costs', 'Expenses & Recoveries'], ['letters', 'Letters']];
   function txt(n) { return n ? n.textContent.trim() : ''; }
   function navOf() { var b = [].find.call(document.querySelectorAll('button,a,[role="button"],[role="tab"],li,div'), function (x) { return txt(x) === 'Suspensions' && !x.closest('.hx') && x.getClientRects().length && x.getBoundingClientRect().left < 320; }); if (!b) return null; while (b.firstElementChild && txt(b.firstElementChild) === txt(b) && b.children.length === 1 && b.tagName !== 'BUTTON') b = b.firstElementChild; var i = b; while (i.parentElement && txt(i.parentElement) === 'Suspensions') i = i.parentElement; return { item: i, list: i.parentElement }; }
   function who() {
@@ -849,6 +849,7 @@
   function sums(l, f) { var t = {}; l.forEach(function (e) { var c = e.currency || 'USD'; t[c] = (t[c] || 0) + (f(e) || 0); }); return Object.keys(t).map(function (c) { return money(Math.round(t[c] * 100) / 100, c); }).join(' + ') || money(0); }
   function panel(k) {
     if (k === 'assets' && window.HXEPA) return window.HXEPA.panel(who());
+    if (k === 'letters') return window.HXLET ? window.HXLET.panel() : '';
     var w = who(), D = DB(), mine = function (e) { return w.ids.indexOf(e) >= 0; }, h = '';
     if (k === 'assets') {
       var st = []; D.issues.forEach(function (i) { i.custodians.forEach(function (c) { if (mine(c.emp)) st.push({ i: i, c: c, a: asset(i.asset) || {} }); }); }); var nowL = st.filter(function (x) { return !x.c.to; }), past = st.filter(function (x) { return x.c.to; }), ms = [];
@@ -900,7 +901,7 @@
     epClose(); var n = navOf(); if (!n) return; remote().then(function () { if (EP.on === k && EP.el) { EP.el.innerHTML = panel(k); group(EP.el); } });
     var l = [].map.call(n.list.children, nrow), sel = l.find(function (x) { return x.getAttribute('data-selected') === 'true'; }), un = l.find(function (x) { return x !== sel && x.getAttribute('data-selected') !== 'true'; }); if (sel) { EP.onC = sel.className; EP.off = (un || nrow(n.item)).className; }
     EP.on = k; EP.item = item; nown(n); EP.el = document.createElement('section'); EP.el.className = 'hx hx-sec as-epp'; EP.el.innerHTML = panel(k); group(EP.el); document.body.appendChild(EP.el); epPlace(n);
-    EP.el.addEventListener('click', function (e) { var g = e.target.closest('[data-act]'); if (window.HXEPA && EP.on === 'assets' && g && A[g.dataset.act]) { A[g.dataset.act](g, e); return; } var b = e.target.closest('[data-act="epAst"]'); if (b) { epClose(); location.hash = '#/assets/register'; setTimeout(function () { astView(b.dataset.id); }, 400); }
+    EP.el.addEventListener('click', function (e) { var g = e.target.closest('[data-act]'); if ((window.HXEPA && EP.on === 'assets' || EP.on === 'letters') && g && A[g.dataset.act]) { A[g.dataset.act](g, e); return; } var b = e.target.closest('[data-act="epAst"]'); if (b) { epClose(); location.hash = '#/assets/register'; setTimeout(function () { astView(b.dataset.id); }, 400); }
       var x = e.target.closest('[data-act="epExp"],[data-act="epRec"]'); if (x) { var isE = x.dataset.act === 'epExp'; epClose(); location.hash = '#/admin-expenses'; setTimeout(function () { (isE ? expView : recView)(x.dataset.id); }, 400); } });
   }
   window.addEventListener('hashchange', epClose); window.addEventListener('resize', function () { var n = navOf(); if (n) epPlace(n); });
@@ -913,7 +914,7 @@
   setInterval(function () { try { epTick(); topBar(); } catch (e) { console.error('[Employee profile]', e); } }, 600);
 
   window.HXASTX = {
-    assign: function (id) { trnForm(''); F.ids = [id]; var e = people().find(function (x) { return x.id === id; }) || {}; F.co = e.company || ''; PK.list.sort(function (x, y) { return (y.company === F.co) - (x.company === F.co) || !!holders(x.tag).length - !!holders(y.tag).length; }); fills(); mem(); }, ret: trnReturn, rep: mntForm, view: astView, holders: holders, issueOf: issueOf, live: live, asset: asset, emp: emp, ename: ename, people: people, keepEmp: keepEmp, table: table, row: row, chip: chip, ast: ast, mst: mst, partsOf: partsOf, shareAmt: shareAmt, cost: cost, canAdd: canAdd, mov: mov, log: log, nid: nid, kv: kv, sync: sync,
-    redraw: function () { if (EP.el && EP.on === 'assets') { EP.el.innerHTML = panel('assets'); } }, tab: function (k) { var n = navOf(), c = n && n.list.querySelector('[data-hx-ep="' + k + '"]'); if (!c) return false; if (EP.on !== k) epOpen(k, c); return true; } };
+    assign: function (id) { trnForm(''); F.ids = [id]; var e = people().find(function (x) { return x.id === id; }) || {}; F.co = e.company || ''; PK.list.sort(function (x, y) { return (y.company === F.co) - (x.company === F.co) || !!holders(x.tag).length - !!holders(y.tag).length; }); fills(); mem(); }, ret: trnReturn, rep: mntForm, view: astView, holders: holders, issueOf: issueOf, live: live, asset: asset, emp: emp, ename: ename, people: people, keepEmp: keepEmp, table: table, row: row, chip: chip, ast: ast, mst: mst, partsOf: partsOf, shareAmt: shareAmt, cost: cost, canAdd: canAdd, mov: mov, log: log, nid: nid, kv: kv, sync: sync, who: who,
+    redraw: function () { if (EP.el && (EP.on === 'assets' || EP.on === 'letters')) { EP.el.innerHTML = panel(EP.on); } }, tab: function (k) { var n = navOf(), c = n && n.list.querySelector('[data-hx-ep="' + k + '"]'); if (!c) return false; if (EP.on !== k) epOpen(k, c); return true; } };
   window.HXAST = { render: render, expenses: expenses, recoveries: recoveries, dir: dir, sync: sync };
 })();

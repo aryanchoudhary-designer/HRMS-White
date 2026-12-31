@@ -297,7 +297,7 @@
     if (tb) qa(tb, 'select[data-chg="rl_os"]').forEach(function (x) { x.remove(); });
     var CO = window.HXCO, cols = {}; OSTG.forEach(function (s) { cols[s[0]] = []; });
     K.DB.candidates.forEach(function (c) {
-      if (CO && CO.cand && !CO.cand(c)) return; if (qq && K.norm([c.id, c.first, c.last, (K.vac(c.vacancy) || {}).name].join(' ')).indexOf(qq) < 0) return;
+      if (CO && CO.cand && !CO.cand(c)) return; if (qq && K.norm([c.id, K.cname(c), (K.vac(c.vacancy) || {}).name].join(' ')).indexOf(qq) < 0) return;
       var x = stageOf(c); if (!x) return;
       /* the same rule as fixBoard in hx-appr.js, already here, so that the search of a column looks at the cards it shows */
       var o = x.o, all = !!(o && (o.chain || []).length && o.chain.every(function (y) { return y.done; }));
@@ -326,7 +326,7 @@
     var P = [['Ama', 'Boakai', 'ready', 0, ''], ['Kofi', 'Mensah', 'ready', 0, ''], ['Ruth', 'Johnson', 'appr', 0, ''], ['Samuel', 'Doe', 'appr', 1, ''], ['Esther', 'Kollie', 'appr', 2, ''], ['Moses', 'Tubman', 'offer', 3, ''], ['Grace', 'Weah', 'offer', 3, 'Issued'], ['Peter', 'Sirleaf', 'offer', 3, 'Negotiating']];
     P.forEach(function (p, n) {
       var v = vs[n % vs.length], sal = 900 + n * 75;
-      var c = { id: K.next('CAN'), first: p[0], last: p[1], dob: (1988 + n) + '-0' + (1 + n % 9) + '-1' + (n % 9), vacancy: v.id, company: v.company, cv: p[0] + '_' + p[1] + '_CV.pdf', cvStatus: 'Received', phone: '+231 77 120 ' + (300 + n), email: (p[0] + '.' + p[1]).toLowerCase() + '@mail.com', education: 'Graduation', exp: 3 + n % 5, relExp: 2 + n % 3, source: ['Agency', 'Referral', 'Job portal', 'Direct'][n % 4], notice: 30, curSal: sal - 150, expSal: sal, offSal: '', remarks: '', stage: 'HR', status: 'Shortlisted', reason: '', statusDate: day(-6 + n % 4), history: [{ date: day(-12), text: 'Candidate added' }, { date: day(-9), text: 'Status New → Shortlisted' }], empId: '' };
+      var c = { id: K.next('CAN'), first: p[0], last: p[1], dob: (1988 + n) + '-0' + (1 + n % 9) + '-1' + (n % 9), vacancy: v.id, company: v.company, cv: p[0] + '_' + p[1] + '_CV.pdf', cvStatus: 'Received', phone: '+231 77 120 ' + (300 + n), email: (p[0] + '.' + p[1]).toLowerCase() + '@mail.com', education: 'Graduation', exp: 3 + n % 5, relExp: 2 + n % 3, source: ['Agency', 'Referral', 'Job portal', 'Walk-in'][n % 4], notice: 30, curSal: sal - 150, expSal: sal, offSal: '', remarks: '', stage: 'HR', status: 'Shortlisted', reason: '', statusDate: day(-6 + n % 4), history: [{ date: day(-12), text: 'Candidate added' }, { date: day(-9), text: 'Status New → Shortlisted' }], empId: '' };
       D.candidates.push(c);
       [['HR', -8, U[0]], ['Technical', -5, 'Neha Gupta (Tech panel)']].forEach(function (r, m) {
         D.interviews.push({ id: K.next('INT'), cand: c.id, round: r[0], panel: [r[2]], at: day(r[1] + m) + 'T1' + m + ':00', mode: m ? 'Video' : 'In person', loc: m ? 'Teams' : 'Head office', status: 'Completed', feedback: [{ by: r[2], r: [4, 4, 3 + (n % 3), 4, 3, 4 + (n % 2)], remarks: 'Good knowledge, answered clearly.', rec: 'Recommend', expSal: sal, notice: 30, sign: String(r[2]).replace(/ \(.*/, ''), date: day(r[1] + m) }] });

@@ -51,7 +51,18 @@
     });
   }
 
-  /* ---------- Bank Details: an item in the list on the right, shown in the place of the app's own section ---------- */
+  /* visa: filled from the onboarding case (Visa in process) of this employee; without a case it is kept here. An edit goes to where the data is */
+  function visaCase() { var w = window.HXASTX && window.HXASTX.who(); return w && w.cand && (K.DB.cases || []).find(function (c) { return c.cand === w.cand.id; }) || null; }
+  function visa(id) { var c = visaCase(); return c ? c.visa || {} : (K.DB.empMore || {})[id] && K.DB.empMore[id].visa || {}; }
+  function visaHtml(id) { var z = visa(id); return '<div class="emx-g">' + box('Visa / Work Permit Ref', z.ref) + box('Visa Status', z.status) + box('Invitation Letter Ref', z.invite) + box('Invitation Letter', z.inviteFile) + '</div>'; }
+  function editVisa(id) {
+    var z = visa(id), c = visaCase(); form(z.ref || z.status ? 'Edit visa details' : 'Add visa details', field('Visa / work permit ref', inp('ref', z.ref, 'text', 'maxlength="60"')) + field('Visa status', sel('status', ['Not started', 'Applied', 'Approved', 'Rejected', 'Non-Applicable'], z.status, 'Select'), true) + field('Invitation letter ref', inp('invite', z.invite, 'text', 'maxlength="60"')) + field('Invitation letter', K.fileInp('inviteFile', z.inviteFile)), function (d, err) {
+      if (!d.status) return err('Visa status', 'Required'); if (!d.ref && ['Applied', 'Approved', 'Rejected'].indexOf(d.status) >= 0) return err('Visa / work permit ref', 'Required'); if (c) { Object.assign(c.visa, d); K.save(); } else set(id, { visa: d });
+    });
+  }
+
+  /* ---------- Visa Details and Bank Details: items in the list on the right, shown in the place of the app's own section ---------- */
+  var ITEMS = [['visa', 'Visa Details'], ['bank', 'Bank Details']], KEY = 'bank';
   var OPEN = false, ON = '', ROW = '[data-navigation-menu-item-row]';
   var DOTS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="12" cy="18.500" r="1.800"/></svg>';
   function box(l, v, b) { v = v ? esc(v) : '-'; return '<div class="emx-f"><span>' + l + '</span><b title="' + v + '">' + v + '</b>' + (b || '') + '</div>'; }
@@ -60,7 +71,7 @@
     return '<div class="emx-g">' + box('Account Holder Name', o.bankHolder) + box('Bank Name', o.bankName) + box('Bank Address', o.bankAddr) + box('IFSC / SWIFT Code', o.bankCode) +
       box('Account Number', no, no ? '<button type="button" class="emx-e" data-emx="eye" aria-pressed="' + OPEN + '" aria-label="' + t + '" title="' + t + '">' + EYE + '</button>' : '') + box('Account Type', o.bankType) + '</div>';
   }
-  function bankMenu(b) { K.menu(b, [{ label: 'Edit Details', fn: function () { editBank(pid(), show); } }]); }
+  function bankMenu(b) { K.menu(b, [{ label: 'Edit Details', fn: function () { KEY === 'visa' ? editVisa(pid()) : editBank(pid(), show); } }]); }
   /* the list, its rows, the section beside it and the heading above both */
   function parts() {
     var t = [].find.call(document.querySelectorAll('main ' + ROW + ':not(.emx-bk)'), function (x) { return txt(x) === 'Identity Documents'; }); if (!t) return null;
@@ -69,28 +80,27 @@
     return { li: t.closest('li'), nav: nav, side: side, row: row, main: main, h: h };
   }
   function look(P, on) {
-    var all = [].slice.call(P.nav.querySelectorAll(ROW)), me = P.nav.querySelector('.emx-bk'), sel = all.find(function (x) { return x !== me && x.getAttribute('data-selected') === 'true'; }), off = all.find(function (x) { return x !== me && x.getAttribute('data-selected') !== 'true' && !x.dataset.emxWas; });
-    if (on) { if (sel) { look.on = sel.className; if (off) look.off = off.className; sel.dataset.emxWas = '1'; sel.setAttribute('data-selected', 'false'); sel.className = look.off; } if (me && look.on && me.getAttribute('data-selected') !== 'true') { me.className = look.on + ' emx-bk'; me.setAttribute('data-selected', 'true'); } }
-    else { all.forEach(function (x) { if (x.dataset.emxWas) { delete x.dataset.emxWas; x.className = look.on; x.setAttribute('data-selected', 'true'); } }); if (me) { me.className = (look.off || off && off.className || me.className.replace(' emx-bk', '')) + ' emx-bk'; me.setAttribute('data-selected', 'false'); } }
+    var all = [].slice.call(P.nav.querySelectorAll(ROW)), mine = function (x) { return x.classList.contains('emx-bk'); }, sel = all.find(function (x) { return !mine(x) && x.getAttribute('data-selected') === 'true'; }), off = all.find(function (x) { return !mine(x) && x.getAttribute('data-selected') !== 'true' && !x.dataset.emxWas; });
+    if (on) { if (sel) { look.on = sel.className; if (off) look.off = off.className; sel.dataset.emxWas = '1'; sel.setAttribute('data-selected', 'false'); sel.className = look.off; } all.filter(mine).forEach(function (me) { var o = me.dataset.emxK === KEY, c = (o ? look.on : look.off) + ' emx-bk'; if (look.on && look.off && me.getAttribute('data-selected') !== String(o)) { me.className = c; me.setAttribute('data-selected', String(o)); } }); }
+    else { all.forEach(function (x) { if (x.dataset.emxWas) { delete x.dataset.emxWas; x.className = look.on; x.setAttribute('data-selected', 'true'); } }); all.filter(mine).forEach(function (me) { me.className = (look.off || off && off.className || me.className.replace(' emx-bk', '')) + ' emx-bk'; me.setAttribute('data-selected', 'false'); }); }
     P.nav.toggleAttribute('data-emx-on', on);
   }
   function bankClose() { if (!ON) return; ON = ''; OPEN = false; var P = parts(); if (P) look(P, false); [].forEach.call(document.querySelectorAll('.emx-bp,.emx-bt'), function (x) { x.remove(); }); [].forEach.call(document.querySelectorAll('[data-emx-hid]'), function (x) { x.removeAttribute('data-emx-hid'); }); }
   function bankShow() {
     var id = pid(), P = id && parts(); if (!P || !P.main) { if (ON) bankClose(); return; } if (ON && ON !== id) bankClose();
-    if (!P.nav.querySelector('.emx-bk')) {
-      var li = P.li.cloneNode(true), rw = li.querySelector(ROW), sp = [].find.call(rw.querySelectorAll('span'), function (x) { return !x.children.length && txt(x) === 'Identity Documents'; }); if (!sp) return; sp.textContent = 'Bank Details'; [].forEach.call(rw.querySelectorAll('button'), function (x) { x.remove(); });
-      var pl = [].find.call(P.nav.querySelectorAll(ROW), function (x) { return x.getAttribute('data-selected') !== 'true'; }); if (pl) rw.className = pl.className; rw.classList.add('emx-bk'); rw.setAttribute('data-selected', 'false'); rw.setAttribute('role', 'button'); rw.tabIndex = 0;
-      rw.insertAdjacentHTML('beforeend', '<button type="button" class="emx-bm" data-emx="menu" aria-label="Bank Details actions">' + DOTS + '</button>'); P.li.after(li);
-    }
+    if (!P.nav.querySelector('.emx-bk')) { var at = P.li; ITEMS.forEach(function (it) {
+      var li = P.li.cloneNode(true), rw = li.querySelector(ROW), sp = [].find.call(rw.querySelectorAll('span'), function (x) { return !x.children.length && txt(x) === 'Identity Documents'; }); if (!sp) return; sp.textContent = it[1]; [].forEach.call(rw.querySelectorAll('button'), function (x) { x.remove(); });
+      var pl = [].find.call(P.nav.querySelectorAll(ROW), function (x) { return x.getAttribute('data-selected') !== 'true' && !x.classList.contains('emx-bk'); }); if (pl) rw.className = pl.className; rw.classList.add('emx-bk'); rw.dataset.emxK = it[0]; rw.setAttribute('data-selected', 'false'); rw.setAttribute('role', 'button'); rw.tabIndex = 0;
+      rw.insertAdjacentHTML('beforeend', '<button type="button" class="emx-bm" data-emx="menu" aria-label="' + it[1] + ' actions">' + DOTS + '</button>'); at.after(li); at = li; }); }
     if (!ON) return; look(P, true);
     if (!P.main.hasAttribute('data-emx-hid')) P.main.setAttribute('data-emx-hid', ''); if (P.h && !P.h.hasAttribute('data-emx-hid')) { P.h.setAttribute('data-emx-hid', ''); }
-    if (P.h && !P.h.parentElement.querySelector('.emx-bt')) { var t = document.createElement('p'); t.className = P.h.className + ' emx-bt'; t.textContent = 'Bank Details'; P.h.after(t); }
-    var e = P.row.querySelector('.emx-bp'); if (!e) { e = document.createElement('div'); e.className = 'hx emx-bp'; P.row.insertBefore(e, P.row.firstChild); } var html = bankHtml(id); if (e.__h !== html) { e.innerHTML = html; e.__h = html; }
+    if (P.h && !P.h.parentElement.querySelector('.emx-bt')) { var t = document.createElement('p'); t.className = P.h.className + ' emx-bt'; P.h.after(t); } if (P.h) { var tt = P.h.parentElement.querySelector('.emx-bt'), nm = ITEMS.find(function (x) { return x[0] === KEY; })[1]; if (tt.textContent !== nm) tt.textContent = nm; }
+    var e = P.row.querySelector('.emx-bp'); if (!e) { e = document.createElement('div'); e.className = 'hx emx-bp'; P.row.insertBefore(e, P.row.firstChild); } var html = KEY === 'visa' ? visaHtml(id) : bankHtml(id); if (e.__h !== html) { e.innerHTML = html; e.__h = html; }
   }
   document.addEventListener('click', function (e) {
-    var w = e.target.closest && e.target.closest(ROW); if (!w || e.target.closest('[data-emx]')) return; if (w.classList.contains('emx-bk')) { e.preventDefault(); e.stopPropagation(); ON = pid(); show(); } else if (ON) bankClose();
+    var w = e.target.closest && e.target.closest(ROW); if (!w || e.target.closest('[data-emx]')) return; if (w.classList.contains('emx-bk')) { e.preventDefault(); e.stopPropagation(); KEY = w.dataset.emxK; OPEN = false; ON = pid(); show(); } else if (ON) bankClose();
   }, true);
-  document.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('emx-bk')) { e.preventDefault(); ON = pid(); show(); } });
+  document.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('emx-bk')) { e.preventDefault(); KEY = e.target.dataset.emxK; ON = pid(); show(); } });
 
   /* ---------- the other fields, inside the app's own sections ---------- */
   var JOB = { local: editLocal, addr: editAddr, job: editJob, eye: function () { OPEN = !OPEN; show(); }, menu: function (id, b) { bankMenu(b); } };

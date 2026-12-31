@@ -29,7 +29,7 @@
     get departments() { return window.HXTREE.depts(); },
     grades: ['G1', 'G2', 'G3', 'G4', 'G5'],
     users: ['Sanya Patel (HR)', 'Amit Kumar (HR)', 'Tom Paye (Travel)', 'Ruth Doe (Permits)', 'Abhinav Sir (Mgmt)', 'Neha Gupta (Tech panel)'],
-    sources: ['Referral', 'Agency', 'Job portal', 'Direct', 'Walk-in'],
+    sources: ['Referral', 'Agency', 'Job portal', 'Walk-in', 'Selected by management'],
     rounds: ['Screening', 'HR', 'Technical', 'Management', 'Final'],
     statusReasons: ['Salary mismatch', 'Better offer', 'Not reachable', 'Skills gap', 'Location', 'Other'],
     reapplyMonths: 6
@@ -131,7 +131,7 @@
   function vac(id) { return DB.vacancies.find(function (x) { return x.id === id; }); }
   function cand(id) { return DB.candidates.find(function (x) { return x.id === id; }); }
   function caseOf(cid) { return DB.cases.find(function (x) { return x.cand === cid; }); }
-  function cname(c) { return c ? c.first + ' ' + c.last : '-'; }
+  function cname(c) { return c ? [c.first, c.middle, c.last].filter(Boolean).join(' ') : '-'; }
   function filled(v) { return DB.candidates.filter(function (c) { return c.vacancy === v.id && c.status === 'Selected'; }).length; }
   function linkedCount(v) { return DB.candidates.filter(function (c) { return c.vacancy === v.id; }).length; }
 
@@ -549,14 +549,14 @@
   ACTIONS.candSave = function () {
     var f = formData(OV.querySelector('.hx-drawer-b')); clearErr(OV); var ok = true; var c = UI.candEditing;
     function need(k, l) { if (!String(f[k] || '').trim()) { setErr(OV, l, 'Required'); ok = false; } }
-    need('first', 'First name'); need('last', 'Last name'); need('dob', 'Date of birth'); need('phone', 'Phone'); need('email', 'Email'); need('cvStatus', 'CV status');
+    need('first', 'First name'); need('dob', 'Date of birth'); need('phone', 'Phone'); need('email', 'Email'); need('cvStatus', 'CV status');
     if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) { setErr(OV, 'Email', 'Enter a valid email'); ok = false; }
     if (!ok) return;
     function commit(existing, newApplication) {
       var t = existing || c;
       if (!t) { t = { id: next('CAN'), stage: 'Screening', status: 'New', reason: '', statusDate: iso(today()), history: [], empId: '' }; DB.candidates.unshift(t); t.history.push({ date: iso(today()), text: 'Candidate added' }); }
       if (newApplication) { t.history.push({ date: iso(today()), text: 'New application created on the same profile (previous: ' + t.status + ')' }); t.status = 'New'; t.stage = 'Screening'; t.reason = ''; t.statusDate = iso(today()); }
-      Object.assign(t, { company: (vac(f.vacancy) || {}).company || f.company || t.company || '', first: f.first.trim(), last: f.last.trim(), dob: f.dob, vacancy: f.vacancy || null, cv: f.cv, cvStatus: f.cvStatus, phone: f.phone, email: f.email, education: f.education, exp: f.exp, relExp: f.relExp, source: f.source, referral: /^referr?al$/i.test(f.source || '') ? (f.referral == null ? t.referral || '' : f.referral.trim()) : '', notice: f.notice, curSal: f.curSal, expSal: f.expSal, offSal: f.offSal, salCur: f.salCur || t.salCur || 'USD', curCur: f.curCur || t.curCur || '', remarks: f.remarks });
+      Object.assign(t, { company: (vac(f.vacancy) || {}).company || f.company || t.company || '', first: f.first.trim(), middle: f.middle == null ? t.middle || '' : f.middle.trim(), last: f.last.trim(), dob: f.dob, nationality: f.nationality == null ? t.nationality || '' : f.nationality, vacancy: f.vacancy || null, cv: f.cv, cvStatus: f.cvStatus, phone: f.phone, email: f.email, education: f.education, exp: f.exp, relExp: f.relExp, source: f.source, referral: /^referr?al$/i.test(f.source || '') ? (f.referral == null ? t.referral || '' : f.referral.trim()) : '', agency: /^agency$/i.test(f.source || '') ? (f.agency == null ? t.agency || '' : f.agency.trim()) : '', portal: /^job portal$/i.test(f.source || '') ? (f.portal == null ? t.portal || '' : f.portal.trim()) : '', notice: f.notice, curSal: f.curSal, expSal: f.expSal, offSal: f.offSal, salCur: f.salCur || t.salCur || 'USD', curCur: f.curCur || t.curCur || '', remarks: f.remarks });
       R.unlinked = !t.vacancy;
       audit((c ? 'Edited ' : 'Saved ') + t.id); closeOverlay(); closeModal(); rerender(); toast(c ? 'Candidate saved' : 'Candidate added');
       if (UI.candSaved) { var cb = UI.candSaved; UI.candSaved = null; cb(t); }
@@ -1336,6 +1336,8 @@
   }
   function applyMasters() {
     var m = DB.masters; if (!m) return;
+    /* once per browser: Direct is no longer a source, Selected by management is */
+    if (!DB.src2) { DB.src2 = 1; var sl = m.recruitment.sources.filter(function (x) { return !/^direct$/i.test(x) && !/^selected by management$/i.test(x); }); sl.push('Selected by management'); m.recruitment.sources = sl; (DB.candidates || []).forEach(function (c) { if (c.source === 'Direct') c.source = 'Walk-in'; }); setTimeout(save, 0); }
     M.reapplyMonths = +m.recruitment.reapplyMonths || 6;
     M.rounds = m.recruitment.rounds; M.sources = m.recruitment.sources; M.grades = m.grades.grades;
   }

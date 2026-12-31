@@ -24,3 +24,7 @@
 .pq-t input[type=checkbox].some,.pq-t input[type=checkbox]:indeterminate{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M5 8h6'/%3E%3C/svg%3E")}
 .pq-t :is(.s1,.s2,.s3)::before{content:"";position:absolute;left:-7px;top:-1px;bottom:-1px;width:6px;background:#fff}
 .pq-tip{position:fixed;z-index:9000;display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:12px;background:#253555;color:#fff;font:400 12px/16px Montserrat,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 6px 18px #0000002e}.pq-tip b{font-size:13px;line-height:18px;font-weight:600}
+.pq-hr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}.pq-hr .as-seg{height:36px;box-sizing:border-box}.pq-hr .pq-q b{min-width:140px}
+.hx.hx .pq-hr .hx-select,.hx .pq-hr .hx-select.hx-select{width:auto;height:36px;min-width:140px;border:1px solid #e8ecf6!important;font-size:14px!important}.pq-b .pf-k b{white-space:normal!important}
+.pq-hr.py-tb{padding-bottom:0}
+.hx.hx.hx .pq-hr .hx-tdd,.hx .pq-hr .hx-tsel .hx-tdd{height:36px!important;font-size:14px!important;border:1px solid #e8ecf6!important;box-shadow:none!important;background-color:#fff!important}

@@ -198,3 +198,8 @@ button.hcd-h:focus-visible{outline:2px solid #253555;outline-offset:1px}
 /* payroll: exchange rate beside the date range */
 .hx-pay-rate{margin-right:8px}.hx-pay-rate>div>div{background:#fff}.hx-pay-rate>div>div>span:first-child{background:#f4f5fb}
 main .shrink-0.px-3 [class*="w-["]:has(>.flex>.relative[style*="none"]){display:none}
+/* cross of a popup: always inside the corner, on the line of the title, also when the popup scrolls; the scroll bar stays between title and buttons */
+.hx-modal-wrap.hx .hx-modal.epa-m .hx-mh .hx-x{right:-6px!important;top:-2px!important}
+.hx-modal-wrap.hx .hx-modal.fx-sc.fx-sc>.hx-mh .hx-x{right:18px!important;top:22px!important}
+.hx-modal-wrap.hx .hx-modal.cpx-form:not(.fx-sc)>.hx-mh .hx-x{right:18px!important;top:-2px!important}
+.hx-modal-wrap .hx-modal::-webkit-scrollbar-track{margin:64px 0 76px;background:transparent}.hx-modal-wrap .hx-modal::-webkit-scrollbar{width:6px}.hx-modal-wrap .hx-modal::-webkit-scrollbar-thumb{background:#c5d3ea;border-radius:999px}
