@@ -292,7 +292,7 @@
     menu.style.cssText = 'position:fixed;left:' + r.left + 'px;min-width:' + r.width + 'px;' + (below ? 'top:' + (r.bottom + 6) : 'top:' + Math.max(8, r.top - h - 6)) + 'px;z-index:120';
     menu.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
     menu.addEventListener('click', function (ev) { var b = ev.target.closest('button[data-v]'); if (!b) return; sel.value = clr && sel.value === b.dataset.v ? '' : b.dataset.v; closeDD(); btn.textContent = includeEmpty ? sel.options[sel.selectedIndex].textContent : ddText(sel); sel.dispatchEvent(new Event('change', { bubbles: true })); if (scope && scope !== ROOT) refreshDD(scope); });
-    document.body.appendChild(menu); wrap.classList.add('open'); DDM = { menu: menu, wrap: wrap, sel: sel };
+    document.body.appendChild(menu); if (includeEmpty && r.left + menu.offsetWidth > window.innerWidth - 24) menu.style.left = Math.max(8, r.right - menu.offsetWidth) + 'px'; wrap.classList.add('open'); DDM = { menu: menu, wrap: wrap, sel: sel };
   }
   function enhance(scope) {
     if (!scope) return;
@@ -301,7 +301,7 @@
       if (!btn) { btn = document.createElement('button'); btn.type = 'button'; btn.className = 'hx-dd'; wrap.insertBefore(btn, sel.nextSibling); btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openDD(btn, sel, wrap, false, scope); }); }
       btn.textContent = ddText(sel);
     });
-    scope.querySelectorAll('.hx-toolbar select.hx-select, .hx-sec-h select.hx-select').forEach(function (sel) {
+    scope.querySelectorAll('.hx-toolbar select.hx-select, .hx-sec-h select.hx-select, .py-tb select.hx-select').forEach(function (sel) {
       if (sel.parentNode.classList.contains('hx-tsel')) return;
       var wrap = document.createElement('span'); wrap.className = 'hx-tsel'; sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
       var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'hx-tdd'; btn.textContent = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : ''; wrap.appendChild(btn);

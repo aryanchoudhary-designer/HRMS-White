@@ -158,7 +158,7 @@
     if (r === 'Weekly') return a.getDay() === b.getDay(); if (r === 'Monthly') return a.getDate() === b.getDate(); return false;
   }
   /* reminders set on contracts (Employee Profile, Contract Details) */
-  function ctrs() { return window.HXCTR ? window.HXCTR.items() : []; }
+  function ctrs() { return (window.HXCTR ? window.HXCTR.items() : []).concat(window.HXALR ? window.HXALR.items() : []); }
   function interviews() {
     return (K.DB.interviews || []).filter(function (i) { return i.at && i.status !== 'Cancelled'; }).map(function (i) {
       var c = K.cand ? K.cand(i.cand) : null; return { id: 'INT:' + i.id, src: i, kind: 'interview', title: i.round + ' interview · ' + (c ? K.cname(c) : i.cand), date: i.at.slice(0, 10), time: i.at.slice(11, 16), who: i.cand, with: 'Candidate', members: [], done: i.status === 'Completed', mode: i.mode, loc: i.loc };
@@ -239,11 +239,11 @@
 
   /* ---------- event detail popover ---------- */
   A.calOpen = function (b, e) {
-    if (e) e.stopPropagation(); var id = b.dataset.id, x = /^INT:/.test(id) ? interviews().find(function (i) { return i.id === id; }) : /^CTR:/.test(id) ? ctrs().find(function (i) { return i.id === id; }) : ev(id); if (!x) return;
+    if (e) e.stopPropagation(); var id = b.dataset.id, x = /^INT:/.test(id) ? interviews().find(function (i) { return i.id === id; }) : /^(CTR|ALR):/.test(id) ? ctrs().find(function (i) { return i.id === id; }) : ev(id); if (!x) return;
     var anchor = b; if (POP && POP.contains(b)) { var cell = K.ROOT && q(K.ROOT, '[data-d="' + b.dataset.d + '"]'); anchor = cell || b; }
     var ro = function (l, v) { return v ? '<div class="cx-ro"><span>' + esc(l) + '</span><p>' + esc(v) + '</p></div>' : ''; };
     var who = x.who ? '<span class="cx-who">' + av(pname(x.who), 'xs') + esc(pname(x.who)) + '</span>' : '<span class="cx-who">' + esc(x.type || 'Personal') + '</span>';
-    var tools = x.kind === 'interview' || /^CTR:/.test(x.id) ? '' : '<button type="button" class="cx-ib" data-act="calEdit" data-id="' + x.id + '" aria-label="Edit" title="Edit">' + IC.edit + '</button><button type="button" class="cx-ib red" data-act="calDel" data-id="' + x.id + '" aria-label="Delete" title="Delete">' + IC.del + '</button>';
+    var tools = x.kind === 'interview' || /^(CTR|ALR):/.test(x.id) ? '' : '<button type="button" class="cx-ib" data-act="calEdit" data-id="' + x.id + '" aria-label="Edit" title="Edit">' + IC.edit + '</button><button type="button" class="cx-ib red" data-act="calDel" data-id="' + x.id + '" aria-label="Delete" title="Delete">' + IC.del + '</button>';
     var body = '';
     if (x.kind === 'task') body = ro('Note title', x.noteTitle) + ro('Task title', x.title) + ro('Description', x.desc || '—');
     else if (x.kind === 'reminder') body = ro('Reminder title', x.title) + ro('Repeat', x.repeat !== 'Never' ? x.repeat + (x.until ? ' until ' + K.fmt(x.until) : '') : '') + ro('Snooze', x.snooze === 'Yes' ? 'Every ' + x.snoozeInt : '');
@@ -259,7 +259,7 @@
     pop(anchor, '<div class="cx-ph">' + who + '<div class="cx-pt">' + tools + '</div></div><div class="cx-pb">' + body + '</div>' + foot, 'cx-ep', 'side');
   };
   A.calGoRec = function () { closePop(); location.hash = '#/recruitment'; };
-  A.calDone = function (b) { if (/^CTR:/.test(b.dataset.id)) { window.HXCTR.done(b.dataset.id); closePop(); K.render(); K.toast('Reminder marked done'); return; } var x = ev(b.dataset.id); if (!x) return; x.done = true; K.audit && K.audit('Calendar: done ' + x.id); K.save(); closePop(); K.render(); K.toast(x.kind === 'task' ? 'Task note marked done' : 'Reminder marked done'); };
+  A.calDone = function (b) { if (/^(CTR|ALR):/.test(b.dataset.id)) { (/^CTR/.test(b.dataset.id) ? window.HXCTR : window.HXALR).done(b.dataset.id); closePop(); K.render(); K.toast('Reminder marked done'); return; } var x = ev(b.dataset.id); if (!x) return; x.done = true; K.audit && K.audit('Calendar: done ' + x.id); K.save(); closePop(); K.render(); K.toast(x.kind === 'task' ? 'Task note marked done' : 'Reminder marked done'); };
   A.calEdit = function (b) { var x = ev(b.dataset.id); closePop(); if (!x) return; if (x.kind === 'meeting') meetForm(x); else if (x.kind === 'reminder') remForm(x); else taskForm(x); };
   A.calDel = function (b) {
     var x = ev(b.dataset.id); closePop(); if (!x) return;

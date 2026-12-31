@@ -25,6 +25,11 @@
     w.postMessage = function (msg) {
       try {
         /* the Add Employee form names its company in the address; uploads made while it saves go there too */
+        /* a settlement waits until the exit clearance is complete (hx-exit.js) */
+        if (msg && msg.req && msg.id != null && !msg.hxOk && window.HXGATE && msg.req.method === 'POST' && /\/v1\/payroll\/final-settlements\/(lock|pay)(\?|$)/.test(msg.req.url || '')) {
+          window.HXGATE(msg.req).then(function (t) { if (!t) { w.postMessage({ id: msg.id, req: msg.req, hxOk: 1 }); return; } deliver(msg.id, { status: 409, headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode(JSON.stringify({ success: false, message: t, code: 'CONFLICT', error: { message: t, code: 'CONFLICT' } })) }); });
+          return;
+        }
         if (msg && msg.req && msg.id != null) {
           var hx = /([?&])hxco=([0-9a-f-]{36})(&|$)/i.exec(msg.req.url || '');
           if (hx) { var cu = msg.req.url.replace(hx[0], hx[3] ? hx[1] : ''); return POST.call(w, { id: msg.id, req: withCo(msg.req, hx[2], cu) }); }

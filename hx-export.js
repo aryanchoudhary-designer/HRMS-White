@@ -65,7 +65,7 @@
   function mk(kind) { var b = document.createElement('button'); b.type = 'button'; b.className = 'xp-b'; b.setAttribute('data-xp', kind); b.setAttribute('aria-label', 'Export'); b.title = 'Export'; b.innerHTML = IC; b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); (kind === 'own' ? own : native)(b); }); return b; }
   function scan() {
     /* added pages: the row with the search field, else the heading of the section */
-    qa(document, '.hx-host table.hx-table,.hx-host table.py-t,.hx-host table.pq-t,.as-epp table.hx-table').forEach(function (t) {
+    qa(document, '.hx-host table.hx-table,.hx-host table.py-t,.hx-host table.pq-t,.as-epp table.hx-table,.hl-host table.hx-table').forEach(function (t) {
       if (!vis(t) || t.closest('.hx-overlay,.hx-modal-wrap,.rd,.pdx,.xp')) return; var s = t.closest('.hx-sec'); if (!s || qa(s, '[data-xp]').some(vis)) return; qa(s, '[data-xp]').forEach(function (x) { x.remove(); });
       var i = qa(s, 'input').find(function (x) { return vis(x) && /search/i.test(x.placeholder || ''); }), row = i && i.parentElement; while (row && row !== s && !(getComputedStyle(row).display === 'flex' && row.children.length > 1 && !row.matches('label'))) row = row.parentElement;
       if (row && row !== s) { row.appendChild(mk('own')); return; } var tb = qa(s, '.hx-toolbar').find(vis); if (tb) { tb.appendChild(mk('own')); return; } var h = s.querySelector('.pf-seg'), a = s.querySelector('.hx-sec-h .pf-acts') || s.querySelector('.hx-sec-h'); if (h) { var r = document.createElement('div'); r.className = 'xp-r'; h.parentNode.insertBefore(r, h); r.appendChild(h); r.appendChild(mk('own')); } else if (a) a.appendChild(mk('own'));

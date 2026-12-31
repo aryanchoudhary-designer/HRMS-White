@@ -349,7 +349,7 @@
     var ev = []; i.custodians.forEach(function (c) { ev.push({ date: c.from, text: (m ? 'Given to ' : 'Moved in: ') + ename(c.emp) + (c.cond || i.condition ? ' · ' + (c.cond || i.condition) : '') }); if (c.to) ev.push({ date: c.to, text: (m ? 'Returned by ' : 'Moved out: ') + ename(c.emp) + (c.retCond ? ' · ' + c.retCond : '') }); }); if (i.ack) ev.push({ date: i.ackDate, text: 'Acknowledged' }); ev.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
     var tb = [['details', w[0] + ' details', th(w[0] + ' details') + kv([['Transaction ID', i.id], ['Transaction type', w[0]], ['Primary custodian', ename(i.primary)], ['Split method', i.custodians.length > 1 ? i.split : 'One employee'], [w[1], fmt(i.custodians[0].from)], ['Condition at handover', i.condition], ['Accessories', i.accessories], ['Acknowledged date', i.ack ? fmt(i.ackDate) : 'Pending']])],
       ['emp', 'Employees (' + i.custodians.length + ')', th('Employees') + box(['Employee ID', 'Employee', 'Department', 'Sub-Department', w[1], 'Expected return', w[2], 'Share', 'Status'], i.custodians.map(function (c) { var e = emp(c.emp) || {}; return row('', '', [code(c.emp), '<b>' + esc(ename(c.emp)) + '</b>', esc(blank(e.dept)), esc(blank(e.designation)), fmt(c.from), dOr(c.until), dOr(c.to), c.share + '%', c.to ? chip(w[3], 'c-gray') : chip(w[4], 'c-blue')]); }), '', 1)],
-      ['ret', m ? 'Return' : 'Move out', th(m ? 'Return details' : 'Move-out details') + (ret.length ? kv([].concat.apply([], ret.map(function (c) { return [[ename(c.emp) + ' · ' + w[2].toLowerCase(), fmt(c.to)], [ename(c.emp) + ' · condition', c.retCond]]; }))) : nada(m ? 'Not returned yet.' : 'Nobody has moved out yet.'))], ['docs', 'Documents (' + window.HXFILES.split(i.photos).length + ')', docSec(id, [['photos', i.photos, 'Photo or document']], 'photos')]];
+      ['ret', m ? 'Return' : 'Move out', th(m ? 'Return details' : 'Move-out details') + (ret.length ? kv([].concat.apply([], ret.map(function (c) { return [[ename(c.emp) + ' · ' + w[2].toLowerCase(), fmt(c.to)], [ename(c.emp) + ' · condition', c.retCond]].concat(c.retFiles ? [[ename(c.emp) + ' · evidence', c.retFiles]] : [], c.retNote ? [[ename(c.emp) + ' · remark', c.retNote]] : []); }))) : nada(m ? 'Not returned yet.' : 'Nobody has moved out yet.'))], ['docs', 'Documents (' + window.HXFILES.split(i.photos).length + ')', docSec(id, [['photos', i.photos, 'Photo or document']], 'photos')]];
     var body = '<div class="hx-row">' + chip(w[0], m ? 'c-navy' : 'c-purple') + (i.active ? chip('Active', 'c-blue') : chip(w[3], 'c-gray')) + (l.length > 1 ? chip('Shared by ' + l.length, 'c-blue') : '') + '</div>' + parts(id, tb) +
       '<div class="rec-low">' + low('Asset', lnk('astView', i.asset, 'Open asset'), '<div class="rec-next">' + card(a) + '</div>') +
       low('Handover', '', '<div class="as-cost"><p><b>' + fmt(i.custodians[0].from) + '</b><span>' + esc(w[1].toLowerCase() + ' · ' + (i.condition || 'condition not noted')) + '</span></p><div class="as-2"><span>Accessories<b>' + esc(i.accessories || '-') + '</b></span><span>Acknowledged<b>' + (i.ack ? fmt(i.ackDate) : 'Pending') + '</b></span></div></div>') +
@@ -414,9 +414,21 @@
     if (all.length > 1) a.shareable = true; /* New / Old belongs to the handover; the asset keeps its own Good, Fair or Damaged */ a.condition = f.condition === 'New' ? 'New' : a.condition && a.condition !== 'New' ? a.condition : 'Good'; a.status = mov(a) ? 'Issued' : 'Occupied'; log(a, (mov(a) ? 'Issued to ' : 'Allocated to ') + ids.map(ename).join(', ')); K.audit('Issued ' + a.tag); K.closeOverlay(); K.save(); K.render(); K.toast(mov(a) ? 'Asset issued' : 'Asset allocated');
   };
   A.trnReturn = function (b) { trnReturn(asset(b.dataset.id)); };
+  /* takes an asset back from some of the employees who have it; used by Return and by Exit clearance */
+  function give(a, i, h, ids, f) {
+    var m = mov(a); h.forEach(function (c) { if (ids.indexOf(c.emp) >= 0) { c.to = f.to; c.retCond = f.cond; c.retFiles = f.ev || ''; c.retNote = String(f.why || '').trim(); } }); var rest = live(i);
+    if (!rest.length) { i.active = false; if (a.status !== 'Under maintenance') a.status = m ? 'In stock' : 'Vacant'; }
+    else { if (ids.indexOf(i.primary) >= 0) i.primary = f.np || rest[0].emp; var t = rest.reduce(function (s, c) { return s + (i.split === 'Custom %' ? +c.share || 0 : 1); }, 0) || 1, left = 100; rest.forEach(function (c) { c.share = Math.floor((i.split === 'Custom %' ? +c.share || 0 : 1) / t * 100); left -= c.share; }); rest.find(function (c) { return c.emp === i.primary; }).share += left; }
+    if (f.lost) log(a, 'Lost by ' + ids.map(ename).join(', ') + (f.why ? ': ' + f.why : '')); else { a.condition = f.cond; log(a, (m ? 'Returned by ' : 'Vacated by ') + ids.map(ename).join(', ') + ' (' + f.cond + ')'); }
+  }
+  function giveBack(tag, emp, o) {
+    var a = asset(tag), i = issueOf(tag); if (!a || !i) return; give(a, i, live(i), [emp], { to: o.on, cond: o.cond, ev: o.files, why: o.note, lost: o.lost });
+    if (o.lost && !live(i).length) { a.writeOff = { date: o.on, reason: 'Lost', by: o.by, remarks: o.note, prev: a.status, at: new Date().toISOString(), user: (K.M.users || [])[0] || '' }; (a.writeOffs = a.writeOffs || []).push(a.writeOff); a.status = 'Written Off'; }
+    K.audit((o.lost ? 'Lost ' : 'Return ') + tag); K.save();
+  }
   function trnReturn(a) {
     var i = issueOf(a.tag), h = live(i), m = mov(a), who = m ? 'Who is returning it?' : 'Who is leaving?', ids = h.length === 1 ? [h[0].emp] : [];
-    K.modal((m ? 'Return ' : 'Vacate ') + a.tag, '<div class="hx-field sl-ppl" id="as-ret"></div>' + '<div class="hx-grid2">' + field(m ? 'Returned on' : 'Moved out on', inp('to', now(), 'date'), true) + field('Condition at return', sel('cond', ['Damaged', 'Good', 'Fair'], 'Good'), true) + '</div>' + '<div id="as-np"></div>', '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">' + (m ? 'Return' : 'Vacate') + '</button>');
+    K.modal((m ? 'Return ' : 'Vacate ') + a.tag, '<div class="hx-field sl-ppl" id="as-ret"></div>' + '<div class="hx-grid2">' + field(m ? 'Returned on' : 'Moved out on', inp('to', now(), 'date'), true) + field('Condition at return', sel('cond', ['Damaged', 'Good', 'Fair'], 'Good'), true) + '</div>' + '<div id="as-np"></div>' + field('Photo or evidence', K.fileInp('ev', '')) + field('Remark', inp('why', '', 'text', 'maxlength="200"')), '<button class="hx-btn" data-act="mclose">Cancel</button><button class="hx-btn pri" data-act="mok">' + (m ? 'Return' : 'Vacate') + '</button>');
     var md = K.MD; function draw() { md.querySelector('#as-ret').innerHTML = window.SLPeople.field(who + '*', ids.map(function (x) { return { id: x, name: ename(x) }; }), 'asRet', 'asRetX') + '<span class="hx-err" data-err="ret"></span>'; var rest = h.filter(function (c) { return ids.indexOf(c.emp) < 0; }); md.querySelector('#as-np').innerHTML = ids.indexOf(i.primary) >= 0 && rest.length > 1 ? field('New primary custodian', sel('np', rest.map(function (c) { return [c.emp, ename(c.emp)]; }), rest[0].emp), true) : ''; K.enhance(md); }
     A.asRetX = function (b) { ids = ids.filter(function (x) { return x !== b.dataset.id; }); draw(); };
     A.asRet = function () { window.SLPeople.open({ title: who, ph: 'Search employees', unit: 'Employees', picked: ids, people: h.map(function (c) { var e = emp(c.emp) || {}; return { id: c.emp, name: ename(c.emp), sub: c.emp + ' · since ' + fmt(c.from), tag: e.designation || 'No sub-department' }; }), done: function (l) { ids = l; draw(); } }); };
@@ -424,10 +436,8 @@
     K.UI.mok = function () {
       var f = K.formData(md.querySelector('.hx-modal')); K.clearErr(md); if (!ids.length) { K.setErr(md, 'ret', 'Choose at least one employee'); return false; } if (!f.to) { K.setErr(md, m ? 'Returned on' : 'Moved out on', 'Required'); return false; }
       if (h.some(function (c) { return ids.indexOf(c.emp) >= 0 && f.to < c.from; })) { K.setErr(md, m ? 'Returned on' : 'Moved out on', 'Cannot be before the given date'); return false; }
-      h.forEach(function (c) { if (ids.indexOf(c.emp) >= 0) { c.to = f.to; c.retCond = f.cond; } }); var rest = live(i);
-      if (!rest.length) { i.active = false; if (a.status !== 'Under maintenance') a.status = m ? 'In stock' : 'Vacant'; }
-      else { if (ids.indexOf(i.primary) >= 0) i.primary = f.np || rest[0].emp; var t = rest.reduce(function (s, c) { return s + (i.split === 'Custom %' ? +c.share || 0 : 1); }, 0) || 1, left = 100; rest.forEach(function (c) { c.share = Math.floor((i.split === 'Custom %' ? +c.share || 0 : 1) / t * 100); left -= c.share; }); rest.find(function (c) { return c.emp === i.primary; }).share += left; }
-      a.condition = f.cond; log(a, (m ? 'Returned by ' : 'Vacated by ') + ids.map(ename).join(', ') + ' (' + f.cond + ')'); K.audit('Return ' + a.tag); done(a); K.toast(f.cond === 'Damaged' ? 'Marked as damaged. Raise a maintenance request if it needs repair.' : m ? 'Asset returned' : 'Room vacated');
+      give(a, i, h, ids, f);
+      K.audit('Return ' + a.tag); done(a); K.toast(f.cond === 'Damaged' ? 'Marked as damaged. Raise a maintenance request if it needs repair.' : m ? 'Asset returned' : 'Room vacated');
     };
   }
 
@@ -823,7 +833,7 @@
   }
 
   /* ---------- Employee Profile page of the app: Assets, Onboarding, Expenses & Recoveries ---------- */
-  var EP = { on: '', el: null }, EPT = [['assets', 'Assets'], ['onboarding', 'Onboarding'], ['costs', 'Expenses & Recoveries'], ['letters', 'Letters']];
+  var EP = { on: '', el: null }, EPT = [['assets', 'Assets'], ['onboarding', 'Onboarding'], ['costs', 'Expenses & Recoveries'], ['letters', 'Letters']], OWNP = { letters: 1 };
   function txt(n) { return n ? n.textContent.trim() : ''; }
   function navOf() { var b = [].find.call(document.querySelectorAll('button,a,[role="button"],[role="tab"],li,div'), function (x) { return txt(x) === 'Suspensions' && !x.closest('.hx') && x.getClientRects().length && x.getBoundingClientRect().left < 320; }); if (!b) return null; while (b.firstElementChild && txt(b.firstElementChild) === txt(b) && b.children.length === 1 && b.tagName !== 'BUTTON') b = b.firstElementChild; var i = b; while (i.parentElement && txt(i.parentElement) === 'Suspensions') i = i.parentElement; return { item: i, list: i.parentElement }; }
   function who() {
@@ -901,7 +911,7 @@
     epClose(); var n = navOf(); if (!n) return; remote().then(function () { if (EP.on === k && EP.el) { EP.el.innerHTML = panel(k); group(EP.el); } });
     var l = [].map.call(n.list.children, nrow), sel = l.find(function (x) { return x.getAttribute('data-selected') === 'true'; }), un = l.find(function (x) { return x !== sel && x.getAttribute('data-selected') !== 'true'; }); if (sel) { EP.onC = sel.className; EP.off = (un || nrow(n.item)).className; }
     EP.on = k; EP.item = item; nown(n); EP.el = document.createElement('section'); EP.el.className = 'hx hx-sec as-epp'; EP.el.innerHTML = panel(k); group(EP.el); document.body.appendChild(EP.el); epPlace(n);
-    EP.el.addEventListener('click', function (e) { var g = e.target.closest('[data-act]'); if ((window.HXEPA && EP.on === 'assets' || EP.on === 'letters') && g && A[g.dataset.act]) { A[g.dataset.act](g, e); return; } var b = e.target.closest('[data-act="epAst"]'); if (b) { epClose(); location.hash = '#/assets/register'; setTimeout(function () { astView(b.dataset.id); }, 400); }
+    EP.el.addEventListener('click', function (e) { var g = e.target.closest('[data-act]'); if ((window.HXEPA && EP.on === 'assets' || OWNP[EP.on]) && g && A[g.dataset.act]) { A[g.dataset.act](g, e); return; } var b = e.target.closest('[data-act="epAst"]'); if (b) { epClose(); location.hash = '#/assets/register'; setTimeout(function () { astView(b.dataset.id); }, 400); }
       var x = e.target.closest('[data-act="epExp"],[data-act="epRec"]'); if (x) { var isE = x.dataset.act === 'epExp'; epClose(); location.hash = '#/admin-expenses'; setTimeout(function () { (isE ? expView : recView)(x.dataset.id); }, 400); } });
   }
   window.addEventListener('hashchange', epClose); window.addEventListener('resize', function () { var n = navOf(); if (n) epPlace(n); });
@@ -914,7 +924,7 @@
   setInterval(function () { try { epTick(); topBar(); } catch (e) { console.error('[Employee profile]', e); } }, 600);
 
   window.HXASTX = {
-    assign: function (id) { trnForm(''); F.ids = [id]; var e = people().find(function (x) { return x.id === id; }) || {}; F.co = e.company || ''; PK.list.sort(function (x, y) { return (y.company === F.co) - (x.company === F.co) || !!holders(x.tag).length - !!holders(y.tag).length; }); fills(); mem(); }, ret: trnReturn, rep: mntForm, view: astView, holders: holders, issueOf: issueOf, live: live, asset: asset, emp: emp, ename: ename, people: people, keepEmp: keepEmp, table: table, row: row, chip: chip, ast: ast, mst: mst, partsOf: partsOf, shareAmt: shareAmt, cost: cost, canAdd: canAdd, mov: mov, log: log, nid: nid, kv: kv, sync: sync, who: who,
-    redraw: function () { if (EP.el && (EP.on === 'assets' || EP.on === 'letters')) { EP.el.innerHTML = panel(EP.on); } }, tab: function (k) { var n = navOf(), c = n && n.list.querySelector('[data-hx-ep="' + k + '"]'); if (!c) return false; if (EP.on !== k) epOpen(k, c); return true; } };
+    assign: function (id) { trnForm(''); F.ids = [id]; var e = people().find(function (x) { return x.id === id; }) || {}; F.co = e.company || ''; PK.list.sort(function (x, y) { return (y.company === F.co) - (x.company === F.co) || !!holders(x.tag).length - !!holders(y.tag).length; }); fills(); mem(); }, ret: trnReturn, rep: mntForm, view: astView, holders: holders, issueOf: issueOf, live: live, asset: asset, emp: emp, ename: ename, people: people, keepEmp: keepEmp, table: table, row: row, chip: chip, ast: ast, mst: mst, partsOf: partsOf, shareAmt: shareAmt, cost: cost, canAdd: canAdd, mov: mov, log: log, nid: nid, kv: kv, sync: sync, who: who, giveBack: giveBack,
+    redraw: function () { if (EP.el && (EP.on === 'assets' || OWNP[EP.on])) { EP.el.innerHTML = panel(EP.on); } }, tab: function (k) { var n = navOf(), c = n && n.list.querySelector('[data-hx-ep="' + k + '"]'); if (!c) return false; if (EP.on !== k) epOpen(k, c); return true; } };
   window.HXAST = { render: render, expenses: expenses, recoveries: recoveries, dir: dir, sync: sync };
 })();

@@ -157,7 +157,7 @@
       body = '<div class="pdx-g">' + kpis(within(L, span())) + months(L, many) + split(L, many) + payout(L) + insights(L) + due(L) + '</div>';
     }
     return '<div class="hx-head"><div class="hx-head-l"><p class="hx-kicker">Salary &amp; Payroll</p><p class="hx-title">' + esc(window.HXCO.v || 'All companies') + '</p></div><div class="hx-actions pdx-top">' + perBtn('') + (cu.length > 1 ? tabs('cur', cu.map(function (c) { return [c, c]; }), 'Currency') : '') + '</div></div>' +
-      '<div class="hx-body"><aside class="hx-side">' + sect('All Employees', [['dash', 'Dashboard'], ['list', 'Employees'], ['fnf', 'Full &amp; Final Settlement']]) + '</aside><section class="pdx" aria-label="Payroll dashboard">' + body + '</section></div>';
+      '<div class="hx-body"><aside class="hx-side">' + sect('All Employees', [['dash', 'Dashboard'], ['list', 'Employees'], ['exit', 'Exit Clearance'], ['fnf', 'Full &amp; Final Settlement']]) + '</aside><section class="pdx" aria-label="Payroll dashboard">' + body + '</section></div>';
   };
   if (mine()) K.render();
 })();
